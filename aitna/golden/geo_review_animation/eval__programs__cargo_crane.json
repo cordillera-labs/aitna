@@ -35,6 +35,14 @@
     {
       "code": "I-LOOSE",
       "parts": [
+        "boom",
+        "trolley"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
         "hoist_cable",
         "hook_block"
       ],
@@ -91,17 +99,26 @@
       "pairs": [
         [
           "leg_truss",
-          "leg_columns",
-          0.054880821534521944
-        ],
-        [
-          "leg_truss",
           "base_pad",
-          0.0010414406286291097
+          0.00104144
         ]
       ],
       "parts": [
         "base_pad",
+        "leg_truss"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "leg_truss",
+          "leg_columns",
+          0.0548808
+        ]
+      ],
+      "parts": [
         "leg_columns",
         "leg_truss"
       ],
@@ -124,7 +141,7 @@
     "side_brace",
     "trolley"
   ],
-  "pieces": 6,
+  "pieces": 5,
   "rel": "aitna/eval/programs/cargo_crane.aitna",
   "shape": "cargo_crane",
   "tier": "animation"

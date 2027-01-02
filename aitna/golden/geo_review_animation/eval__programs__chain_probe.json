@@ -1,24 +1,23 @@
 {
   "advisories": [
     {
-      "code": "W-SEAT",
+      "code": "W-CLASH",
+      "depth": 0.00838137,
       "parts": [
-        "spine__0__bar"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
+        "spine__0__bar",
         "spine__1__bar"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
-      "code": "W-SEAT",
+      "code": "W-CLASH",
+      "depth": 0.0147553,
       "parts": [
+        "spine__1__bar",
         "spine__2__bar"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {

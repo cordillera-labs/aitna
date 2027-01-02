@@ -1,0 +1,31 @@
+# From docs/language/together/border-round-an-edge.md. Do not edit it here: `gen_docs_programs.py` writes it.
+let trunk: Frame = frame(origin: (0, 0.1, -0.2), normal: (1, 0, 0))
+let year: Texture = smoothstep(pattern(rings, pitch: 0.016, frame: trunk, phase: pattern(noise, pitch: 0.12, stretch: 5, frame: trunk)), 0.3, 0.95)
+let walnut: Material = material(base_colour: mix((0.13, 0.065, 0.035), (0.05, 0.024, 0.012), mask: year), roughness: 0.4)
+let purpleheart: Material = material(base_colour: (0.24, 0.028, 0.10), roughness: 0.35)
+
+# A flat leaf, with its tips on X: the common part of two large discs.
+fn leaf(long: distance, bow: distance): Surface = {
+  let r: distance = (long * long / 4 + bow * bow) / (2 * bow)
+  result (disc(r) |> move((0, r - bow, 0))) ∩ (disc(r) |> move((0, bow - r, 0)))
+}
+
+table_top = shape {
+  param pairs: count in 8..20 = 13
+  let thick: distance = 0.02
+  let deep: distance = 0.004
+  let edge: Path = catmull([(0.36, 0, 0), (0.29, 0.29, 0), (0, 0.33, 0), (-0.29, 0.29, 0), (-0.36, 0, 0), (-0.29, -0.29, 0), (0, -0.33, 0), (0.29, -0.29, 0), (0.36, 0, 0)])
+  let line: Path = edge |> scale((0.82, 0.82, 1))
+  # one half of the motif: X runs along the border, and x = 0 is the mirror line
+  let half: Surface = (leaf(0.062, 0.004) |> rotz(0.22) |> move((0.031, -0.008, 0)))
+    ∪ (leaf(0.034, 0.007) |> rotz(1.0) |> move((0.013, 0.010, 0)))
+    ∪ (leaf(0.026, 0.005) |> rotz(1.15) |> move((0.041, 0.010, 0)))
+    ∪ (leaf(0.022, 0.0045) |> rotz(-0.75) |> move((0.034, -0.020, 0)))
+    ∪ (disc(0.0045) |> move((0.062, 0.013, 0)))
+  let pair: Solid = (half ∪ (half |> scale((-1, 1, 1)))) |> extrude(deep) |> move((0, 0, thick - deep))
+  let border: Group = linear(count: pairs) along line of { pair }
+  part top = (fill(edge) |> extrude(thick)) ∖ weld(border)
+  part inlay = border |> move((0, 0, 0.0002))
+  finish top with: walnut
+  finish inlay with: purpleheart
+}

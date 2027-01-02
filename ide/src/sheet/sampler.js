@@ -13,7 +13,7 @@
  * value of another parameter. `variants.js::sampleVariant` maps the number into
  * the declared domain, as it does for the dice buttons.
  */
-import { hasPicks } from "../picks/picks.js";
+import { hasPicks } from "../../shared/picks.js";
 import { canRandomizeVariant, describeVariant, sampleVariant } from "../variants.js";
 
 export const SHEET_COUNTS = [4, 9, 16];
@@ -124,6 +124,10 @@ export function refuseValues(params, locked, overrides, values) {
   return "";
 }
 
+/** Why the model does not accept a value that a version holds, or "". A value with no param does nothing. */
+export const refuseHeld = (params, values) => refuseValues(params, new Set(), {},
+  Object.fromEntries(Object.entries(values).filter(([name]) => owns(params, name))));
+
 /**
  * Split the saved values of a view into the ones that the model accepts and the
  * reason of each refusal. A refused parameter keeps the value of the source.
@@ -174,7 +178,7 @@ export function valueText(variant, value) {
  * model's own map: a value equal to the source default is absent. A parameter
  * that is not in `params` (an animated channel) stays at its source default.
  *
- * A PICK (`picks/picks.js`) has no order and no size, and each option is a different
+ * A PICK (`shared/picks.js`) has no order and no size, and each option is a different
  * design. The `options` mode therefore shows the current model, then each other option of
  * each pick once, one pick at a time. The other modes sample the numbers and hold the picks:
  * no mode builds the product of all the picks.

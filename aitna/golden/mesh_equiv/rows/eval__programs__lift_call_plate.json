@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:11297c5980f8050ba598ac2367c28d940085c2508ea2b9f2b5db03e6a33b2670",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "11297c5980f8050ba598ac2367c28d940085c2508ea2b9f2b5db03e6a33b2670",
+  "rel": "aitna/eval/programs/lift_call_plate.aitna"
+}

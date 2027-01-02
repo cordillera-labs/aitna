@@ -68,18 +68,26 @@
         [
           "cradle_base",
           "arm_base_block",
-          0.06486082769550246
-        ],
-        [
-          "cradle_saddle",
-          "arm_base_seated",
-          0.05787582369300397
+          0.0648608
         ]
       ],
       "parts": [
         "arm_base_block",
+        "cradle_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "cradle_saddle",
+          "arm_base_seated",
+          0.0578758
+        ]
+      ],
+      "parts": [
         "arm_base_seated",
-        "cradle_base",
         "cradle_saddle"
       ],
       "suppressed": false

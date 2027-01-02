@@ -15,10 +15,9 @@ Frame laws (single source — previously implicit in bpy/mathutils calls):
 - hinge  — local = T(pivot) · R(axis, dof)
 - slide  — local = T(pivot + axis·dof)
 - travel — local = T(P(t)) · R(track_z_y(T'(t))), where (P, T') is
-           `pathmath.sample_polyline(curve.sample_pieces(path_pieces), dof)` —
-           the joint carries its EXACT curve and this module samples it by the
-           CANONICAL law (spec §3.7.1), the same parameterization
-           `@ t` samples — and `track_z_y` seats +Z along the tangent with a
+           `curve.PathRead.rail(path_pieces).at(dof)` — the exact point and
+           tangent of the curve that the joint carries, the read that `@ t`
+           takes (spec §3.7.1) — and `track_z_y` seats +Z along the tangent with a
            +Y-up-ish roll (Blender `to_track_quat("Z","Y")` parity; validated
            by the in-Blender fuzz in bpy/test_rig_parity.py). NOTE: this roll
            is heuristic, not parallel transport — keep travel-path tangents
@@ -44,7 +43,6 @@ import math
 from . import fmath
 from typing import Dict, List, Optional, Tuple
 
-from . import pathmath
 from .bpy import curve as _curve
 from .bpy.geo import Mat4
 
@@ -122,6 +120,127 @@ def track_z_y(vec: Vec) -> Quat:
     return quat_mul(q2, q)
 
 
+def mat3_to_quat(r: Tuple[Vec, Vec, Vec]) -> Quat:
+    """The quaternion of the rotation with the ROWS `r`: the inverse of
+    `quat_to_mat4`, up to the sign. `w` is never negative. The largest of the four
+    squared components selects the branch, so no branch divides by a small number.
+    Rust twin: `rigmath.rs::mat3_to_quat`."""
+    (a, b, c), (d, e, f), (g, h, i) = r
+    t = a + e + i
+    if t >= a and t >= e and t >= i:
+        s = math.sqrt(1.0 + t) * 2.0
+        q = (s / 4.0, (h - f) / s, (c - g) / s, (d - b) / s)
+    elif a >= e and a >= i:
+        s = math.sqrt(1.0 + a - e - i) * 2.0
+        q = ((h - f) / s, s / 4.0, (b + d) / s, (c + g) / s)
+    elif e >= i:
+        s = math.sqrt(1.0 + e - a - i) * 2.0
+        q = ((c - g) / s, (b + d) / s, s / 4.0, (f + h) / s)
+    else:
+        s = math.sqrt(1.0 + i - a - e) * 2.0
+        q = ((d - b) / s, (c + g) / s, (f + h) / s, s / 4.0)
+    return tuple(-x for x in q) if q[0] < 0.0 else q
+
+
+def travel_turn(turn: Optional[Vec], tangent: Vec) -> Quat:
+    """The rotation of a carriage on a rail with the tangent `tangent`.
+
+    `track_z_y` rolls the carriage so that its +Y looks up in the WORLD. `turn` is
+    the rotation `Q` that the pose of an instance gave to the rail (`rail_turn`: nine
+    numbers, row by row; None for none). The roll is then a roll in the frame of the
+    instance, so the carriage keeps its place on a rail that the pose tilts:
+    `Q · track_z_y(Q⁻¹ · tangent)`."""
+    if turn is None:
+        return track_z_y(tangent)
+    q = _turn_rows(turn)
+    return quat_mul(mat3_to_quat(q), track_z_y(_back(q, tangent)))
+
+
+def travel_frame(turn: Optional[Vec], tangent: Vec) -> Mat4:
+    """`travel_turn` as a matrix. A tangent along an axis gives a signed permutation,
+    whose entries are 0, 1 and −1; `track_z_y` goes through `acos` and `atan2` and
+    misses them by an ulp. The entries are integers here, so a face of the carriage
+    that denotes an axis plane IS in that plane (`W-ZFIGHT` reads it exactly)."""
+    q = _turn_rows(turn) if turn is not None else None
+    u = tuple(tangent) if q is None else _back(q, tangent)
+    m = _rows3(quat_to_mat4(track_z_y(u)).m)
+    if sum(1 for c in u if c == 0.0) == 2:
+        m = tuple(tuple(1.0 if c > 0.5 else -1.0 if c < -0.5 else 0.0 for c in row) for row in m)
+    if q is not None:
+        m = _mul3(q, m)
+    return Mat4([m[0][0], m[0][1], m[0][2], 0.0,
+                 m[1][0], m[1][1], m[1][2], 0.0,
+                 m[2][0], m[2][1], m[2][2], 0.0,
+                 0.0, 0.0, 0.0, 1.0])
+
+
+def _turn_rows(turn) -> Tuple[Vec, Vec, Vec]:
+    t = tuple(float(c) for c in turn)
+    return t[0:3], t[3:6], t[6:9]
+
+
+def _back(q, v) -> Vec:
+    """`Q⁻¹ · v` of a rotation with the rows `q`."""
+    x, y, z = v
+    return tuple(q[0][i] * x + q[1][i] * y + q[2][i] * z for i in range(3))
+
+
+def pose_carriage(turn: Optional[Vec], tangent: Vec, mat: Mat4) -> Tuple[Optional[Vec], Mat4]:
+    """`(turn', K)` of a travel joint that the pose `mat` of an instance moves.
+
+    The rail moves by `mat`, so the frame `F` of the carriage does too. The things
+    on the carriage are in the frame of the carriage, so they must NOT move by `mat`
+    again: they take `K`, with `mat · F = F' · K` at each point of the rail.
+
+    - A rotation and a translation: `turn'` holds the rotation, and `K` is the
+      identity.
+    - A uniform scale `s` as well: `K = s·I`.
+    - A reflection as well: `K = s·diag(−1, 1, 1)`. The law of `track_z_y` is
+      symmetric in x, so the carriage of the reflected rail is the reflected carriage.
+    - Any other matrix does not keep the angles, and no one `K` is right on the
+      whole rail. `turn` stays, and `K` is right at the rest pose, where the
+      tangent is `tangent`.
+
+    Rust twin: `rigmath.rs::pose_carriage`, operation for operation."""
+    m = [float(c) for c in mat.m]
+    lin = ((m[0], m[1], m[2]), (m[4], m[5], m[6]), (m[8], m[9], m[10]))
+    s = _curve.similarity_scale(mat)
+    if s is None:
+        old = travel_frame(turn, tangent).m
+        new = travel_frame(turn, _mul3v(lin, tangent)).m
+        k = _mul3(((new[0], new[4], new[8]), (new[1], new[5], new[9]),
+                   (new[2], new[6], new[10])),
+                  _mul3(lin, _rows3(old)))
+        return turn, Mat4([k[0][0], k[0][1], k[0][2], 0.0,
+                           k[1][0], k[1][1], k[1][2], 0.0,
+                           k[2][0], k[2][1], k[2][2], 0.0,
+                           0.0, 0.0, 0.0, 1.0])
+    if abs(s - 1.0) <= 1e-12:
+        s = 1.0
+    a = lin if turn is None else _mul3(lin, _turn_rows(turn))
+    # the SIGN of the determinant alone selects the reflection
+    side = -1.0 if (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
+                    - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+                    + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0])) < 0.0 else 1.0
+    r = tuple((side * row[0] / s, row[1] / s, row[2] / s) for row in a)
+    still = all(abs(r[i][j] - (1.0 if i == j else 0.0)) <= 1e-12
+                for i in range(3) for j in range(3))
+    return (None if still else r[0] + r[1] + r[2]), Mat4.scale((side * s, s, s))
+
+
+def _rows3(m) -> Tuple[Vec, Vec, Vec]:
+    return ((m[0], m[1], m[2]), (m[4], m[5], m[6]), (m[8], m[9], m[10]))
+
+
+def _mul3(a, b) -> Tuple[Vec, Vec, Vec]:
+    return tuple(tuple(a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j]
+                       for j in range(3)) for i in range(3))
+
+
+def _mul3v(a, v) -> Vec:
+    return tuple(a[i][0] * v[0] + a[i][1] * v[1] + a[i][2] * v[2] for i in range(3))
+
+
 # --------------------------------------------------------------------------- #
 #  joint locals + world composition                                            #
 # --------------------------------------------------------------------------- #
@@ -152,15 +271,13 @@ def joint_local(j, dof: float) -> Mat4:
     if kind == "slide":
         return Mat4.translate(tuple(p + a * dof for p, a in zip(pivot, axis)))
     if kind == "travel":
-        # the joint carries the EXACT curve (`path_pieces`, wire 3.0); the pose
-        # rides the CANONICAL polyline of spec §3.7.1, so every port — this
-        # module, the Rust twin, the browser — walks the same points.
-        pcs = _get(j, "path_pieces")
-        s = pathmath.sample_polyline(_curve.sample_pieces(pcs) if pcs else [], dof)
-        if s is None:
+        # the joint carries the EXACT curve (`path_pieces`, wire 3.0), and the pose is a
+        # point ON it: the same read as `@ t` (AF-305).
+        rail = _curve.PathRead.rail(_get(j, "path_pieces"))
+        if rail is None:
             return Mat4()
-        pt, tang = s
-        return Mat4.translate(pt) @ quat_to_mat4(track_z_y(tang))
+        pt, tang = rail.at(dof)
+        return Mat4.translate(pt) @ travel_frame(_get(j, "rail_turn"), tang)
     # hinge
     return Mat4.translate(pivot) @ quat_to_mat4(quat_axis_angle(axis, dof))
 
@@ -264,6 +381,34 @@ def fair_count(n: int, cycles) -> int:
     while any(math.gcd(n, max(1, c)) != 1 for c in cycles):
         n += 1
     return n
+
+
+def spread(i: int, axes: int) -> List[float]:
+    """Point `i` (from 0) of the sequence that fills the unit box of `axes` axes. Axis
+    `k` takes the fraction of `(i + 1) * sqrt(p_k)`, where `p_k` is prime number `k`: no
+    whole-number relation holds between the roots of two primes, so the points of each
+    two axes fill their square. With steps that are multiples of ONE number, all points
+    lie on one curve. The Rust twin is `rigmath::spread`."""
+    primes, n = [], 2
+    while len(primes) < axes:
+        if all(n % p for p in primes):
+            primes.append(n)
+        n += 1
+    return [((i + 1) * math.sqrt(p)) % 1.0 for p in primes]
+
+
+def end_rows(axes: int) -> List[List[bool]]:
+    """Rows of ends, `True` the high one: each two of the `axes` axes have their four
+    combinations of ends in these rows. Two axes differ in some bit of their numbers, so the
+    row of that bit and its reverse have (low, high) and (high, low), and the first two rows
+    have the other two. That is `2 + 2 * ceil(log2(axes))` rows. The Rust twin is
+    `rigmath::end_rows`."""
+    if axes < 2:
+        return []
+    rows = [[False] * axes, [True] * axes]
+    for bit in range((axes - 1).bit_length()):
+        rows += [[bool(k >> bit & 1) != flip for k in range(axes)] for flip in (False, True)]
+    return rows
 
 
 #: The least count of a clip that a rate sizes, the most keys of one clip, and the

@@ -37,30 +37,48 @@
         [
           "cage_band",
           "cage_struts",
-          0.029871938805034637
-        ],
-        [
-          "cage_struts",
-          "pole_bot",
-          0.029871029838870754
-        ],
-        [
-          "cage_struts",
-          "pole_top",
-          0.029871029557232455
+          0.0298719
         ]
       ],
       "parts": [
         "cage_band",
+        "cage_struts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "cage_struts",
+          "pole_bot",
+          0.029871
+        ]
+      ],
+      "parts": [
         "cage_struts",
-        "pole_bot",
+        "pole_bot"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "cage_struts",
+          "pole_top",
+          0.029871
+        ]
+      ],
+      "parts": [
+        "cage_struts",
         "pole_top"
       ],
       "suppressed": false
     }
   ],
   "eval_skips": [],
-  "islands": 10,
+  "islands": 7,
   "ok": true,
   "parts": [
     "cage_band",

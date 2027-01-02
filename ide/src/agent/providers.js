@@ -14,9 +14,10 @@
  * response; `loop.js` owns the `fetch` and the `AbortController`. That split is
  * what lets `agent-loop.test.mjs` drive both wire shapes against a fake fetch.
  *
- * Each adapter exposes the same six members:
+ * Each adapter exposes the same seven members:
  *   id, label, models          — identity for the settings UI
- *   buildRequest(state)        -> { url, headers, body }
+ *   buildRequest(state)        -> { url, headers, body }. With `state.brief` the model thinks less
+ *   readStream(body, onPhase)  -> the JSON of the call, put together from its stream
  *   parseResponse(json)        -> { text, toolCalls, stopReason, usage, raw }
  *   pushUser(messages, text)   — append the visitor's turn
  *   pushAssistant(messages, r) — append the model's turn VERBATIM
@@ -27,8 +28,21 @@
  */
 
 import { OPENROUTER_BASE_URL, OPENROUTER_MODELS } from "./openrouter.js";
+import { ANTHROPIC_MODELS } from "./prices.js";
+import { rowOf } from "./catalog.js";
+import { readAnthropicStream, readOpenaiStream } from "./stream.js";
 
-const ANTHROPIC_VERSION = "2023-06-01";
+/**
+ * The headers of a call to Anthropic. The API refuses a call from a browser without the last one.
+ * Part C names it as the price of a self-serve, server-free connection.
+ */
+export const anthropicHeaders = (apiKey) => ({
+  "x-api-key": apiKey || "",
+  "anthropic-version": "2023-06-01",
+  "anthropic-dangerous-direct-browser-access": "true",
+});
+
+export { ANTHROPIC_MODELS };
 
 /** Split a tool result into its JSON text and its optional image block. */
 function splitResult(result) {
@@ -37,30 +51,6 @@ function splitResult(result) {
 }
 
 // ------------------------------------------------------------- Anthropic ----
-
-/**
- * Model ids and list prices (USD per million tokens), 2026-12. The first row is the
- * default. `long` is the price of a request whose prompt is above `long.above`
- * tokens. Prices drive the running spend estimate only. They never change what the
- * page sends.
- */
-export const ANTHROPIC_MODELS = [
-  { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6", input: 2, output: 10 },
-  { id: "claude-opus-5-6", label: "Claude Opus 5.6", input: 4, output: 20 },
-  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", input: 0.10, output: 0.50,
-    long: { above: 100_000, input: 0.50, output: 2.50 } },
-];
-
-/**
- * The listed model for a stored id: the id itself, or the current model of the same
- * family. A record that a browser saved earlier thus continues to work, and the
- * spend limit keeps a price.
- */
-export function currentAnthropicModel(id) {
-  if (ANTHROPIC_MODELS.some((m) => m.id === id)) return id;
-  const family = ["opus", "haiku"].find((name) => String(id).includes(name)) || "sonnet";
-  return ANTHROPIC_MODELS.find((m) => m.id.includes(family)).id;
-}
 
 /**
  * The output limit of one response. It includes the thinking of the model, which the
@@ -79,20 +69,16 @@ export function anthropicProvider(config = {}) {
     maxTokens: LARGE_MAX_TOKENS,
     price: ANTHROPIC_MODELS.find((m) => m.id === model) || null,
 
-    buildRequest({ system, messages, tools, maxTokens }) {
+    buildRequest({ system, messages, tools, maxTokens, brief }) {
       return {
         url: `${base}/v1/messages`,
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": config.apiKey || "",
-          "anthropic-version": ANTHROPIC_VERSION,
-          // The API refuses a browser-origin call without this explicit opt-in.
-          // Part C names it as the price of a self-serve, server-free connection.
-          "anthropic-dangerous-direct-browser-access": "true",
-        },
-        body: { model, max_tokens: maxTokens, system, messages, tools },
+        headers: { "content-type": "application/json", ...anthropicHeaders(config.apiKey) },
+        body: { model, max_tokens: maxTokens, system, messages, tools, stream: true,
+          ...(brief ? { output_config: { effort: "low" } } : {}) },
       };
     },
+
+    readStream: readAnthropicStream,
 
     parseResponse(json) {
       const blocks = Array.isArray(json?.content) ? json.content : [];
@@ -147,6 +133,8 @@ export function anthropicProvider(config = {}) {
 export function openaiProvider(config = {}) {
   const base = (config.baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
   const model = config.model || "gpt-4o-mini";
+  // OpenAI refuses `max_tokens` for its reasoning models. Other servers know only that older name.
+  const lengthField = config.lengthField || (base === rowOf("openai").baseUrl ? "max_completion_tokens" : "max_tokens");
   return {
     id: "openai",
     label: "OpenAI-compatible",
@@ -164,7 +152,7 @@ export function openaiProvider(config = {}) {
         headers,
         body: {
           model,
-          max_tokens: maxTokens,
+          [lengthField]: maxTokens,
           messages: [{ role: "system", content: system }, ...messages],
           tools: tools.map((tool) => ({
             type: "function",
@@ -173,9 +161,13 @@ export function openaiProvider(config = {}) {
             },
           })),
           tool_choice: "auto",
+          stream: true,
+          ...(config.streamOptions === false ? {} : { stream_options: { include_usage: true } }),
         },
       };
     },
+
+    readStream: readOpenaiStream,
 
     parseResponse(json) {
       const message = json?.choices?.[0]?.message || {};
@@ -191,8 +183,6 @@ export function openaiProvider(config = {}) {
           return { id: call.id, name: call.function?.name, input };
         }),
         stopReason: message.refusal ? "refusal" : json?.choices?.[0]?.finish_reason || null,
-        // OpenRouter can answer 200 with an error in place of the choices.
-        error: json?.error?.message || null,
         usage: {
           input: json?.usage?.prompt_tokens || 0,
           output: json?.usage?.completion_tokens || 0,
@@ -208,7 +198,10 @@ export function openaiProvider(config = {}) {
 
     pushAssistant(messages, parsed) {
       const { content, tool_calls: calls } = parsed.message;
-      if (content || calls?.length) messages.push(parsed.message);
+      // A call that was cut off has arguments that are no JSON, and a server can refuse such a history.
+      const whole = (call) => { try { JSON.parse(call.function.arguments); return call; }
+        catch { return { ...call, function: { ...call.function, arguments: "{}" } }; } };
+      if (content || calls?.length) messages.push(calls?.length ? { ...parsed.message, tool_calls: calls.map(whole) } : parsed.message);
     },
 
     // A chat-completions `tool` message carries TEXT only — the wire has no
@@ -220,6 +213,11 @@ export function openaiProvider(config = {}) {
         const { text, image } = splitResult(result);
         messages.push({ role: "tool", tool_call_id: id, content: text });
         if (image) images.push({ name, image });
+      }
+      // The list of the provider says that this model takes no pictures, and a picture would end the turn.
+      if (images.length && config.sees === false) {
+        messages.push({ role: "user", content: "(From the editor.) You cannot see pictures, so no picture is here. Use the tools that answer in text." });
+        return;
       }
       for (const { name, image } of images) {
         messages.push({
@@ -246,6 +244,11 @@ export function openrouterProvider(config = {}) {
     id: "openrouter",
     label: "OpenRouter",
     maxTokens: LARGE_MAX_TOKENS,
+    buildRequest(state) {
+      const request = wire.buildRequest(state);
+      if (state.brief) request.body.reasoning = { effort: "low" };
+      return request;
+    },
     // OpenRouter states the cost of each request in `usage.cost` (USD). The spend
     // estimate and the hard stop use it, because this page holds no price list.
     parseResponse(json) {
@@ -256,9 +259,16 @@ export function openrouterProvider(config = {}) {
   };
 }
 
-/** Build the provider named by a stored settings record. */
+/** `text` with no key in it. A server can repeat the key in its error, and an error goes into the chat. */
+export const withoutKey = (text, key) => (key && key.length > 3 ? String(text ?? "").replaceAll(key, "<key>") : String(text ?? ""));
+
+/**
+ * Build the provider for the settings of a connection (`settings.js`): `connector` is the wire, and
+ * `provider` the row of the table (`catalog.js`).
+ */
 export function makeProvider(settings = {}) {
-  if (settings.connector === "openai") return openaiProvider(settings);
-  if (settings.connector === "openrouter") return openrouterProvider(settings);
-  return anthropicProvider(settings);
+  const { lengthField, streamOptions } = settings.provider ? rowOf(settings.provider) : {};
+  const wire = settings.connector === "openai" ? openaiProvider({ lengthField, streamOptions, ...settings })
+    : settings.connector === "openrouter" ? openrouterProvider(settings) : anthropicProvider(settings);
+  return { ...wire, hide: (text) => withoutKey(text, settings.apiKey) };
 }

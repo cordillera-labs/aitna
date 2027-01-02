@@ -28,7 +28,7 @@
         {
           "area": 0.548367867,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "camo_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -56,7 +56,7 @@
         {
           "area": 0.0189630686,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "cap_plastic",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -99,9 +99,9 @@
           }
         },
         {
-          "area": 0.062040007,
+          "area": 0.0495440022,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "camo_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -122,7 +122,7 @@
           }
         }
       ],
-      "total_area": 0.062040007
+      "total_area": 0.0495440022
     },
     "neck": {
       "slots": [
@@ -149,7 +149,7 @@
         {
           "area": 0.0154569494,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "camo_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

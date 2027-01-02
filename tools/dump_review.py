@@ -54,17 +54,18 @@ sys.path.insert(0, REPO)
 import bpy                                                        # noqa: E402
 from aitna.bpy import render as RN                                # noqa: E402
 from aitna.bpy import evaluator as E                              # noqa: E402
-from aitna.checker import unsuppressed                            # noqa: E402
-from aitna import picks                                       # noqa: E402
+from aitna.bpy import realize as Rz                               # noqa: E402
+from aitna.checker import unsuppressed, unused_rows                            # noqa: E402
+from aitna import picks  # noqa: E402
 from aitna.parser_postfreeze import parse                         # noqa: E402
 
 
-# `geo_review_equiv.py --clash-samples N` grades the two kernels at another
-# sample count. The shipped rule takes the count as an argument, and `geo_review`
-# passes none, so the name is rebound here and no shipped code changes.
+# `geo_review_equiv.py` gives both kernels the counts, `N,M`. The shipped rule takes them as
+# arguments, and `geo_review` passes none, so the name is rebound here and no shipped code
+# changes.
 if os.environ.get("AITNA_CLASH_SAMPLES"):
-    RN.clash_advisories = functools.partial(
-        RN.clash_advisories, samples=int(os.environ["AITNA_CLASH_SAMPLES"]))
+    _path, _box = map(int, os.environ["AITNA_CLASH_SAMPLES"].split(","))
+    RN.clash_advisories = functools.partial(RN.clash_advisories, samples=_path, box_samples=_box)
 
 NO_SHAPE = "no top-level shape (a library module)"
 
@@ -104,9 +105,7 @@ def review(path):
         if a.get("joint"):
             rec["joint"] = a["joint"]
         if a.get("pairs") is not None:
-            # `W-OVERLAP`'s pair set with each pair's depth. The advisory names
-            # the UNION of the parts, and the claim is about the PAIRS, so the
-            # differential grades this column rather than the union.
+            # the pair of a `W-OVERLAP` row with its depth
             rec["pairs"] = [[a1, b1, d] for a1, b1, d in a["pairs"]]
         if a["code"] == "W-CLASH":
             rec["depth"], rec["rest"] = a["depth"], a["rest"]
@@ -115,6 +114,10 @@ def review(path):
             # is graded on, beside the advisory itself.
             rec["components"] = a["components"]
         out.append(rec)
+    if not E.EVAL_SKIPS and not picks.has_picks(parse(src)):
+        ran = {"standard", "animation"} if RN.GEO_TIERS[TIER] >= 2 else {"standard"}
+        out += [{"code": a["code"], "parts": [], "suppressed": False}
+                for a in unused_rows(advs, src, ran, {n["code"] for n in RN.NOT_RUN})]
     rec = {
         "rel": rel, "ok": True, "shape": sd.name, "tier": TIER,
         "blender": bpy.app.version_string,
@@ -122,6 +125,7 @@ def review(path):
         "islands": analysis["islands"],
         "pieces": analysis["pieces"],
         "eval_skips": sorted({f"{s}.{p}: {e}" for s, p, e in E.EVAL_SKIPS}),
+        "unbuilt": list(Rz.UNBUILT),
     }
     # `W-DETACH` builds the model once for each sample and clears the scene, so it
     # comes after every read of this build.

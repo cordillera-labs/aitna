@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.030922323808523187,
+      "depth": 0.0309223,
       "parts": [
         "collar",
         "shoulder_boom"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0022069215742654444,
+      "depth": 0.00107694,
       "parts": [
         "forearm",
         "gripper_palm"
@@ -22,12 +22,12 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.05915256301964862,
+      "depth": 0.0559658,
       "parts": [
         "forearm",
         "shoulder_boom"
       ],
-      "rest": 0.013946980296135267,
+      "rest": 0.013947,
       "suppressed": false
     }
   ],

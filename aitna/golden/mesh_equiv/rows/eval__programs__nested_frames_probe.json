@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:521375e384c268ded81947f884b7805e784e603d998f82917286b2673798c4d8",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "521375e384c268ded81947f884b7805e784e603d998f82917286b2673798c4d8",
+  "rel": "aitna/eval/programs/nested_frames_probe.aitna"
+}

@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 8,
+  "aitna_ir": 9,
   "aitna_ir_minor": 0,
   "anchors": [
     {
@@ -173,6 +173,7 @@
           "flow": null,
           "flow_width": null,
           "ior": null,
+          "label": "accent",
           "metallic": null,
           "mid": "m1",
           "name": null,
@@ -218,6 +219,7 @@
         "flow": null,
         "flow_width": null,
         "ior": null,
+        "label": "accent",
         "metallic": null,
         "mid": "m1",
         "name": null,

@@ -10,7 +10,7 @@
     "rotor",
     "topper"
   ],
-  "pieces": 9,
+  "pieces": 10,
   "rel": "aitna/eval/programs/carnival_marquee.aitna",
   "shape": "carnival_marquee",
   "tier": "mechanism"

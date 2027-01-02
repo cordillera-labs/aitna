@@ -1,0 +1,6 @@
+{
+  "in": [
+    "assets"
+  ],
+  "rel": "aitna/eval/programs/clock_through_fn_probe.aitna"
+}

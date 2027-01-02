@@ -204,8 +204,10 @@ fn find_stmt_expr<'a>(
     let opt =
         |x: &'a Option<Expr>, path: &mut Vec<&'a Expr>| x.as_ref().is_some_and(|v| expr(v, path));
     match &st.kind {
+        StmtKind::Fn { body, defaults, .. } => {
+            defaults.iter().any(|(_, e)| expr(e, path)) || expr(body, path)
+        }
         StmtKind::Let { value, .. }
-        | StmtKind::Fn { body: value, .. }
         | StmtKind::Where(value)
         | StmtKind::Named { value, .. }
         | StmtKind::Def { value, .. }
@@ -218,9 +220,10 @@ fn find_stmt_expr<'a>(
                 .is_some_and(|d| find_domain(d, lines, src, line, col, path))
                 || opt(default, path)
         }
+        StmtKind::Break { subject, fracture } => expr(subject, path) || expr(fracture, path),
         StmtKind::Finish {
-            subject, material, ..
-        } => expr(subject, path) || opt(material, path),
+            subject, material, inside, ..
+        } => expr(subject, path) || opt(material, path) || opt(inside, path),
         StmtKind::Relief {
             subject,
             depth,
@@ -263,6 +266,7 @@ fn find_stmt_expr<'a>(
                     }
                 })
         }
+        StmtKind::Rangeset { axes, .. } | StmtKind::Loadout { entries: axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).any(|e| expr(e, path)),
         StmtKind::Animate {
             domain,
             period,
@@ -270,7 +274,7 @@ fn find_stmt_expr<'a>(
             ease,
             ..
         } => opt(domain, path) || opt(period, path) || opt(rate, path) || opt(ease, path),
-        StmtKind::Import { .. } | StmtKind::Shape { .. } => false,
+        StmtKind::Import { .. } | StmtKind::Sequence { .. } | StmtKind::Shape { .. } => false,
     }
 }
 
@@ -291,10 +295,14 @@ fn statement_kind_and_name(st: &Stmt) -> (Option<String>, Option<String>) {
         StmtKind::Def { name, .. } => ("expr", Some(name)),
         StmtKind::Emit(_) => ("emit", None),
         StmtKind::Finish { .. } => ("finish", None),
+        StmtKind::Break { .. } => ("break", None),
         StmtKind::Relief { .. } => ("relief", None),
         StmtKind::Attach { .. } => ("attach", None),
         StmtKind::Joint { name, .. } => ("joint", Some(name)),
         StmtKind::Animate { name, .. } => ("animate", Some(name)),
+        StmtKind::Sequence { name, .. } => ("sequence", Some(name)),
+        StmtKind::Rangeset { name, .. } => ("rangeset", Some(name)),
+        StmtKind::Loadout { name, .. } => ("loadout", Some(name)),
         StmtKind::Import { .. } => ("import", None),
         StmtKind::Shape { name, .. } => ("shape", Some(name)),
     };

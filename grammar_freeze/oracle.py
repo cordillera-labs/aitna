@@ -26,6 +26,7 @@ import sys
 
 from aitna.checker import check_text
 from grammar_freeze import grammar_peg as G
+from grammar_freeze.corpus import tested
 
 # post-freeze strings the frozen grammar must REJECT (the freeze's silent-error
 # classes + a few structural negatives). Each is a full toplevel program.
@@ -77,6 +78,25 @@ NEGATIVES = [
     ('a prefix word',                  'd = boundary quad(1)'),
     ('a prefix word and a grouping',   'd = boundary (quad(1))'),
     ('a boundary of two values',       'd = boundary(quad(1), quad(2))'),
+    # §3.6: a prefix minus glues to its operand
+    ('spaced prefix minus',            'd = - 0.25'),
+    ('spaced minus after an operator', 'd = 2 * - (1 + 2)'),
+    ('spaced second minus',            'd = a - - b'),
+    ('spaced minus after `result`',    'p = map(count: 2) of { i -> result - x }'),
+    ('clip with no =',         's = shape {\n  clip w { animate j once }\n}'),
+    ('empty clip',             's = shape {\n  clip w = {\n  }\n}'),
+    ('clip with a let',        's = shape {\n  clip w = {\n    animate j once\n    let a = 1\n  }\n}'),
+    ('sequence with no list',  's = shape {\n  clip w = { animate j once }\n  sequence q = w\n}'),
+    ('empty sequence',         's = shape {\n  sequence q = []\n}'),
+    ('sequence of an animate', 's = shape {\n  sequence q = [animate j once]\n}'),
+    ('rangeset with no list',     's = shape {\n  rangeset q = j\n}'),
+    ('another word for it',    's = shape {\n  motion q = [j]\n}'),
+    ('empty rangeset',            's = shape {\n  rangeset q = []\n}'),
+    ('a dot with no name',     's = shape {\n  rangeset q = [a.]\n}'),
+    ('rangeset of a number',      's = shape {\n  rangeset q = [1]\n}'),
+    ('loadout with no list',      's = shape {\n  loadout q = j\n}'),
+    ('another word for a loadout', 's = shape {\n  preset q = [j = 1]\n}'),
+    ('clip outside a shape',   'clip w = { animate j once }'),
 ]
 
 # TIER-2 BOUNDARY cases: the frozen grammar must ACCEPT (permissive parse) AND
@@ -131,7 +151,7 @@ def check_positive(path):
 
 def main():
     verbose = '-v' in sys.argv
-    files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
+    files = tested(sorted(glob.glob('aitna/**/*.aitna', recursive=True)))
 
     accepted, rejected = [], []
     for f in files:

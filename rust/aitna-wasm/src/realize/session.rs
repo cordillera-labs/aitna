@@ -66,6 +66,7 @@ use aitna_core::profile::Profile;
 use aitna_core::texbake::TexRes;
 use wasm_bindgen::prelude::*;
 
+use super::link;
 use super::three::{build_three_scene, Rasters};
 use super::{
     assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clips, mesh_cache,
@@ -104,12 +105,18 @@ pub struct BuildSession {
     realized: Option<Realized>,
     /// The joint rests of the tracks and of the clip.
     motion: Option<Motion>,
-    /// The node animation, baked once.
-    anim: Option<Animation>,
+    /// The node animation for each profile name, baked once.
+    anim: HashMap<&'static str, Animation>,
+    /// The clip that the session plays, when it is not the first one ([`BuildSession::show_clip`]).
+    view: Option<String>,
+    /// A build of a picture that nobody exports: leave the morph targets out.
+    still: bool,
     /// The appearance clips for each profile name that a call asked for.
     mat_clips: HashMap<&'static str, Vec<MaterialClip>>,
     /// The staged full bake that [`BuildSession::bake_begin`] planned.
     staged: Option<Staged>,
+    /// The search for the sliders with a program.
+    linker: aitna_core::link::Linker,
 }
 
 /// A staged full bake: the baked work, and the material for each stage.
@@ -192,6 +199,8 @@ fn untextured(pm: &PartMaterials) -> PartMaterials {
         tri_slot: pm.tri_slot.clone(),
         uv: Vec::new(),
         slot_uv: HashMap::new(),
+        density: pm.density.clone(),
+        body: pm.body.clone(),
         error: pm.error.clone(),
     };
     for s in &mut out.slots {
@@ -212,6 +221,7 @@ fn entry_args<'a>(
     workspace: &'a Result<(aitna_core::modules::Resolver, PathBuf), String>,
     src: &'a str,
     path: &'a str,
+    view: &'a Option<String>,
 ) -> Option<(PhaseArgs<'a>, &'a AssetIR)> {
     let (Some(Ok(program)), Some(Ok(ir)), Ok(params), Ok((resolver, base_dir))) =
         (prog, ir, params, workspace)
@@ -230,6 +240,7 @@ fn entry_args<'a>(
             program,
             base_dir,
             resolver,
+            view: view.as_deref(),
         },
         ir,
     ))
@@ -253,12 +264,19 @@ impl BuildSession {
             &self.workspace,
             &self.src,
             &self.path,
+            &self.view,
         ) else {
             return false;
         };
         let motion = self
             .motion
             .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, PREVIEW_KEYS));
+        if !self.still && !motion.memo.has_morphs() {
+            // every profile has targets, and the compiles do not depend on their number
+            motion
+                .memo
+                .set_morphs(super::profile::GENERIC.morph_targets);
+        }
         step(motion, &a, ir).unwrap_or(false)
     }
 
@@ -365,6 +383,7 @@ impl BuildSession {
                 &self.workspace,
                 &self.src,
                 &self.path,
+                &self.view,
             )
             .expect("checked above");
             mesh_cache::begin_build();
@@ -374,6 +393,7 @@ impl BuildSession {
                 a.src,
                 a.base_dir,
                 mesh_cache::realize_part_cached,
+                &Default::default(),
             ));
         }
         Ok(prof)
@@ -389,18 +409,19 @@ impl BuildSession {
             &self.workspace,
             &self.src,
             &self.path,
+            &self.view,
         )
         .expect("checked above");
-        if self.anim.is_none() {
+        if !self.anim.contains_key(prof.name) {
             let motion = self
                 .motion
                 .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, PREVIEW_KEYS));
-            self.anim = Some(bake_animation_shared(
-                &a,
-                ir,
-                PREVIEW_KEYS,
-                &mut motion.memo,
-            ));
+            motion
+                .memo
+                .set_morphs(if self.still { 0 } else { prof.morph_targets });
+            let mut anim = bake_animation_shared(&a, ir, PREVIEW_KEYS, &mut motion.memo);
+            anim.file = !self.still;
+            self.anim.insert(prof.name, anim);
         }
         if !self.mat_clips.contains_key(prof.name) {
             let mc = material_clips(
@@ -451,7 +472,7 @@ impl BuildSession {
         let (Some(Ok(ir)), Some(real), Some(anim), Ok((_, base_dir))) = (
             self.ir.as_ref(),
             self.realized.as_ref(),
-            self.anim.as_ref(),
+            self.anim.get(prof.name),
             &self.workspace,
         ) else {
             unreachable!("the caller prepared the session")
@@ -464,7 +485,7 @@ impl BuildSession {
             mat_clips,
             Some(base_dir.as_path()),
             prof,
-            texture_size.map_or(TexRes::Auto, TexRes::Px),
+            &texture_size.map_or(TexRes::Auto, TexRes::Px).into(),
             false,
             warm,
         )
@@ -490,10 +511,39 @@ impl BuildSession {
             ir: None,
             realized: None,
             motion: None,
-            anim: None,
+            anim: HashMap::new(),
+            view: None,
+            still: false,
             mat_clips: HashMap::new(),
             staged: None,
+            linker: aitna_core::link::Linker::new(params_json),
         }
+    }
+
+    /// Leave the morph targets out of the clip, for a rebuild of the live view that plays a
+    /// channel. Call it before the first build.
+    pub fn skip_shapes(&mut self) {
+        self.still = true;
+    }
+
+    /// Play the clip `name` and not the first one: the tables, the preview clip and the links are of that
+    /// clip. A name that the program does not have gives the first one. Call it before the first build.
+    pub fn show_clip(&mut self, name: String) {
+        self.view = Some(name);
+    }
+
+    /// The rows of the review on the motion that a GLB for `profile` cannot show
+    /// (`E-ANIM-TARGET`), as a JSON array. The direct viewport writes no GLB, so it asks.
+    pub fn motion_notes(&mut self, profile: Option<String>) -> String {
+        let Ok(prof) = self.prepare(profile.as_deref()) else {
+            return "[]".into();
+        };
+        let anim = &self.anim[prof.name];
+        let mut notes = super::motion_notes(anim);
+        let parts = self.realized.as_ref().map_or(&[][..], |r| &r.parts);
+        let far = super::marks::stretched(parts, &anim.clips).into_iter();
+        notes.extend(far.map(super::stretch_note));
+        serde_json::json!(notes).to_string()
     }
 
     /// The `/api/ir` envelope, equal to [`crate::ir_wire`] on the same input.
@@ -518,6 +568,9 @@ impl BuildSession {
                     }
                 }
             };
+            if let Some(Ok(program)) = &self.prog {
+                env = crate::with_seeds(env, program);
+            }
             crate::relativize_paths(&mut env);
             Ok(env)
         })
@@ -582,18 +635,14 @@ impl BuildSession {
                 &self.workspace,
                 &self.src,
                 &self.path,
+                &self.view,
             )
             .expect("checked above");
             let motion = self
                 .motion
                 .get_or_insert_with(|| Motion::new(&a, ir, n, PREVIEW_KEYS));
-            let tracks =
-                aitna_core::anim::channel_tracks_shared(&a, &self.path, n, ir, &mut motion.memo);
-            Ok(match tracks {
-                Ok(mut t) => {
-                    motion.add_jumps(&mut t);
-                    t.browser_json().map_err(|e| JsError::new(&e.to_string()))?
-                }
+            Ok(match motion.tracks(&a, &self.path, ir) {
+                Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
                 Err(msg) => serde_json::json!({ "error": msg }),
             })
         })
@@ -721,6 +770,65 @@ impl BuildSession {
         Ok(out)
     }
 
+    /// Search for the sliders that need no compile: at most one compile. Returns what
+    /// [`BuildSession::motion_step`] returns. The IDE takes these steps after the last
+    /// stage of the build, so they cost the build nothing.
+    pub fn link_step(&mut self) -> String {
+        let (more, t) = aitna_core::timings::collect(crate::clock, || self.step_link());
+        if more {
+            t.to_json().to_string()
+        } else {
+            String::new()
+        }
+    }
+
+    fn step_link(&mut self) -> bool {
+        if self.params.is_err() || self.workspace.is_err() || self.entry_name().is_err() {
+            return false;
+        }
+        self.compiled();
+        let args = entry_args(
+            &self.prog,
+            &self.ir,
+            &self.params,
+            &self.workspace,
+            &self.src,
+            &self.path,
+            &self.view,
+        );
+        args.is_some_and(|(a, ir)| self.linker.step(&a, ir))
+    }
+
+    /// The link of the snapshot ([`super::link`]) after the last
+    /// [`BuildSession::link_step`], as JSON: `{link, refused}`. `link` is `null` when no
+    /// slider has one, and `refused` holds `[param, reason]` for each other param.
+    /// `shaders` is the one of [`BuildSession::realize_three`]. A second call has no link.
+    /// `again` is `true` when there is no answer yet: take the steps again, and call this again.
+    pub fn slider_link(&mut self, shaders: bool) -> String {
+        let mut refused = self.linker.refused().to_vec();
+        let out = match (self.linker.take(), self.prepare_parts(None)) {
+            (Some(traced), Ok(_)) => {
+                let (Some(Ok(ir)), Some(real), Ok((_, base_dir))) =
+                    (&self.ir, &self.realized, &self.workspace)
+                else {
+                    unreachable!("prepared")
+                };
+                let base = Some(base_dir.as_path());
+                match aitna_core::shader::keep_means(|| {
+                    link::build(traced, ir, &real.parts, base, shaders, &mut refused)
+                }) {
+                    Ok(link) => link,
+                    Err((live, picks)) => {
+                        self.linker.again(live, picks);
+                        return serde_json::json!({ "again": true }).to_string();
+                    }
+                }
+            }
+            _ => None,
+        };
+        serde_json::json!({ "link": out, "refused": refused }).to_string()
+    }
+
     /// The FIRST FRAME: the GLB at the rest pose, with no texture channel and no
     /// animation. It needs the meshes and nothing else. The review says what is left
     /// out (`omits`). [`RealizeOut::is_final`] is `false`.
@@ -747,7 +855,7 @@ impl BuildSession {
                     &[],
                     Some(base_dir.as_path()),
                     prof,
-                    aitna_core::texbake::TexRes::Auto,
+                    &Default::default(),
                     false,
                     None,
                 )

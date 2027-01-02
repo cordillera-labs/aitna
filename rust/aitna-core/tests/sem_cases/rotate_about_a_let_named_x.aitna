@@ -1,0 +1,4 @@
+d = shape {
+  let x = (0, 0, 1)
+  part a = cube(1) |> rotate(0.25◌, x)
+}

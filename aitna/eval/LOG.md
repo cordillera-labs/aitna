@@ -1,5 +1,26 @@
 # Aitna subagent-authoring eval log
 
+## Round `r63` — 3/3 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| aircraft_propeller | static | ✅ | — |
+| candy_column | static | ✅ | — |
+| ram_horn | static | ✅ | — |
+## Round `r56` — 1/1 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| lift_call_plate | static | ✅ | — |
+
+## Round `r56` — 4/4 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| brass_hand_bell | static | ✅ | — |
+| champagne_cabinet_knob | static | ✅ | — |
+| door_name_plate | static | ✅ | — |
+| kitchen_rail | static | ✅ | — |
 ## Round `r52` — 2/2 valid (100%)
 
 | asset | category | valid | errors |

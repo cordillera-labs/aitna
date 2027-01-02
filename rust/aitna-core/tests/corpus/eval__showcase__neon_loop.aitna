@@ -17,7 +17,8 @@ neon_loop = shape {
   let loop_path: Path = circle(loop_r) |> rotx(pi / 2)
   # Banked deck: an open angled cross-section line (low inner edge → raised outer)
   # swept around the loop → a ribbon that banks consistently the whole way round.
-  part deck = sweep(polyline([(-half, 0, 0), (half, 0, bank)])) along loop_path
+  # The loop starts straight up, so the section stands as seen from above: its width is along Y.
+  part deck = sweep(polyline([(0, half, 0), (0, -half, bank)])) along loop_path
   # Two neon edge rails: thin tubes along the deck's left/right edges (the loop
   # offset sideways by ±half along the section's width axis = world Y here).
   part rail_in = sweep(circle(rail_r)) along (circle(loop_r) |> rotx(pi / 2) |> move((0, -half, 0)))

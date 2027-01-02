@@ -28,7 +28,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Block, Expr, ExprKind, NamedTag, Stmt, StmtKind};
-use crate::sem::{defmap, expr_children, follow, letmap, refd_names};
+use crate::tree::{defmap, expr_children, follow, letmap, refd_names};
 
 /// One relation (an `attach`, or a `by:`-mount `joint`) on a single part.
 #[derive(Clone, Debug)]
@@ -185,7 +185,7 @@ pub(crate) fn attach_subject_names(body: &[Stmt]) -> HashMap<usize, String> {
     // Mint `base`, then `base_2`, `base_3`, … skipping every taken name.
     let auto = |taken: &mut std::collections::HashSet<String>, base: &str| -> String {
         // the head can name a variant of a shape (`picks.rs`)
-        let base = crate::picks::plain(base);
+        let base = crate::vocab::plain(base);
         let mut name = base.clone();
         let mut k = 1;
         while taken.contains(&name) {
@@ -681,7 +681,10 @@ fn refd_names_block(block: &Block, out: &mut HashSet<String>) {
     for local in &block.locals {
         match &local.kind {
             StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => refd_names(value, out),
-            StmtKind::Fn { body, .. } => refd_names(body, out),
+            StmtKind::Fn { body, defaults, .. } => {
+                defaults.iter().for_each(|(_, e)| refd_names(e, out));
+                refd_names(body, out);
+            }
             _ => {}
         }
     }
@@ -693,7 +696,7 @@ fn refd_names_block(block: &Block, out: &mut HashSet<String>) {
 /// host edge an `attach` would, but only the EVALUATED target sort says whether it
 /// seats, so the edge is registered at seat time rather than here.
 pub fn seat_host_parts(body: &[Stmt], to: Option<&Expr>) -> HashSet<String> {
-    let dm = crate::sem::defmap(body);
+    let dm = crate::tree::defmap(body);
     let part_names: HashSet<&str> = body
         .iter()
         .filter_map(|s| match &s.kind {
@@ -776,7 +779,7 @@ fn attach_host_ports(
 
 /// [`attach_host_ports`] over a whole shape body.
 pub(crate) fn host_ports(body: &[Stmt], to: Option<&Expr>) -> HashSet<HostPort> {
-    let dm = crate::sem::defmap(body);
+    let dm = crate::tree::defmap(body);
     attach_host_ports(&part_names(body), &dm, to, &mut HashSet::new())
 }
 

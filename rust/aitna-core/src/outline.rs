@@ -345,7 +345,11 @@ impl Scan<'_> {
     /// A closure body's local statements. Only `let` and `fn` reach here.
     fn stmt(&mut self, st: &Stmt) {
         match &st.kind {
-            StmtKind::Let { value, .. } | StmtKind::Fn { body: value, .. } => self.expr(value),
+            StmtKind::Let { value, .. } => self.expr(value),
+            StmtKind::Fn { body, defaults, .. } => {
+                defaults.iter().for_each(|(_, e)| self.expr(e));
+                self.expr(body);
+            }
             _ => {}
         }
     }
@@ -423,11 +427,35 @@ pub fn build_outline(src: &str, prog: &[Stmt]) -> Outline {
                     on: Some(on.as_ref().and_then(name_of)),
                     ..Member::default()
                 },
+                StmtKind::Sequence { name, .. } => Member {
+                    kind: "sequence",
+                    name: name.clone(),
+                    span,
+                    ..Member::default()
+                },
+                StmtKind::Rangeset { name, .. } => Member {
+                    kind: "rangeset",
+                    name: name.clone(),
+                    span,
+                    ..Member::default()
+                },
+                StmtKind::Loadout { name, .. } => Member {
+                    kind: "loadout",
+                    name: name.clone(),
+                    span,
+                    ..Member::default()
+                },
                 StmtKind::Animate { name, mode, .. } => Member {
                     kind: "animate",
                     name: name.clone(),
                     span,
                     meta: mode.clone().unwrap_or_default(),
+                    ..Member::default()
+                },
+                StmtKind::Break { subject, .. } => Member {
+                    kind: "break",
+                    name: name_of(subject).filter(|s| !s.is_empty()).unwrap_or_else(|| "break".into()),
+                    span,
                     ..Member::default()
                 },
                 StmtKind::Finish { subject, material, .. } => Member {
@@ -460,7 +488,7 @@ mod tests {
     #[test]
     fn a_part_records_its_head_combinators_and_instances() {
         let src = "leg = shape {\n  part l = cube(1)\n}\n\
-                   body = shape {\n  part ring1 = ring(6) of { leg() }\n}\n";
+                   body = shape {\n  part ring1 = ring(6, 1) of { leg() }\n}\n";
         let o = outline(src);
         assert_eq!(o.shapes.len(), 2);
         let m = &o.shapes[1].members[0];

@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:9a7ee52595eab3869ce44d7287c14be637ae4a2051862812451c18df5cfd7813",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "9a7ee52595eab3869ce44d7287c14be637ae4a2051862812451c18df5cfd7813",
+  "rel": "aitna/eval/programs/flat_faces_only_probe.aitna"
+}

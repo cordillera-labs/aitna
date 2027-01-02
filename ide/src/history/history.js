@@ -208,12 +208,19 @@ export function createHistory(store, { now = Date.now, channel = null, pictureBy
      * from a share link.
      */
     async open(path, { transient = false } = {}) {
-      const handle = { path, transient, id: null, current: null, versions: new Map(), extra: {}, problem: "", reason: "" };
+      for (const kept of open) if (kept.held && kept.path === path) return kept;
+      const handle = { path, transient, held: 0, id: null, current: null, versions: new Map(), extra: {}, problem: "", reason: "" };
       if (!transient) await load(handle);
       open.add(handle);
       return handle;
     },
-    close(handle) { open.delete(handle); },
+    close(handle) { if (!handle.held) open.delete(handle); },
+    /** Somebody works in this design while the page can show another one: keep its one handle. */
+    hold(handle) {
+      handle.held++;
+      let done = false;
+      return () => { if (!done) { done = true; handle.held--; } };
+    },
 
     /**
      * Make a version of `state` under `parent` (the current version when it is not given), and go

@@ -1,5 +1,5 @@
 # 1980s spaceship control console (Alien / Star Wars cockpit vibe)
-# Exercises: grid…on planar face, linear…on cylindrical wall, linear…on sweep ribbon,
+# Exercises: grid…on planar face, linear…on cylindrical wall, grid…on sweep ribbon,
 #            single @ (u,v) placement, materials + emission, cycled material list, animation.
 # ── File-level material lets (visible to all shapes in this file) ──────────────
 let housing_metal: Material = material(base_colour: (0.22, 0.24, 0.26), metallic: 1, roughness: 0.45)
@@ -62,20 +62,20 @@ console = shape {
   let knob_pip: Solid = cyl(radius: 0.008, height: 0.025) |> move((0.032, 0, 0.03))
   let knob_unit: Solid = knob_disc ∪ knob_pip
   # 6 dials spaced 0.09 m apart around the drum wall (u = angle direction)
-  part dial_ring = linear(count: 6, gap: (0.09, 0)) on drum_wall of { knob_unit }
-  # ── SURFACE MOUNT 3: linear…on sweep ribbon (indicator lights on curved lip) ──
+  part dial_ring = linear(count: 6, gap: 0.09) on drum_wall of { knob_unit }
+  # ── SURFACE MOUNT 3: grid…on sweep ribbon (indicator lights on curved lip) ──
   # Build a curved front-lip ribbon: sweep an open segment profile along an arc rail.
   # Arc rail along the front bottom edge of the console, gently curved forward
   let lip_rail: Path = arc((0, -0.52, 0.03), radius: 1.15, a0: -0.5, a1: 0.5)
   # Open profile: a segment (a Path, not a filled Surface) → sweep gives open ribbon Surface
   # segment endpoints in local XY of the profile plane: width ±0.03 in X
   let lip_profile: Path = segment((-0.03, 0, 0), (0.03, 0, 0))
-  # sweep open Path profile along rail → open ruled Surface (ribbon); u = rail arc-len
+  # sweep open Path profile along rail → open ruled Surface (ribbon); u = across it, v = along the rail
   let lip_ribbon: Surface = sweep(lip_profile) along lip_rail
   # Indicator light element: a small cylindrical lens
   let indicator_lens: Solid = cyl(radius: 0.018, height: 0.012) |> bevel(0.003)
   # 8 lights along the ribbon, 0.11 m pitch
-  part indicator_row = linear(count: 8, gap: (0.11, 0)) on lip_ribbon of { indicator_lens }
+  part indicator_row = grid(rows: 8, cols: 1, gap: (0, 0.11)) on lip_ribbon of { indicator_lens }
   # ── SURFACE MOUNT 4: single @ (u,v) — warning beacon on body top ─────────────
   # Place one large warning lamp at a fixed chart position on body_top
   # The cheatsheet: `e |> move (surf @ (u,v))` seats a part at a chart point

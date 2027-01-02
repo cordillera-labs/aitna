@@ -8,7 +8,7 @@
         {
           "area": 0.912000013,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "plate_material",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.290373082,
           "area_fraction": 0.973737595,
-          "name": "aitna_finish.001",
+          "name": "post_material",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -53,7 +53,7 @@
         {
           "area": 0.00783157147,
           "area_fraction": 0.0262624053,
-          "name": "aitna_finish.002",
+          "name": "lamp_material",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

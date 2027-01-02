@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:9a6640f75b01133e352880b4fda3b08c9d233821a96e1c3bddd54904edc8abf6",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "9a6640f75b01133e352880b4fda3b08c9d233821a96e1c3bddd54904edc8abf6",
+  "rel": "aitna/eval/programs/mast_platform.aitna"
+}

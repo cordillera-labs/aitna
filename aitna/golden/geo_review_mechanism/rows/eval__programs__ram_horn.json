@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:417e2ec7b17cd93d3f362fe70dee4051f1b85e948abe187a8442dad8e98feaab",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "417e2ec7b17cd93d3f362fe70dee4051f1b85e948abe187a8442dad8e98feaab",
+  "rel": "aitna/eval/programs/ram_horn.aitna"
+}

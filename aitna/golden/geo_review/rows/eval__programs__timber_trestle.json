@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:a2c6edf50e786a17aa1a46ce66bb8e4213ea25b5257a8d83d7927f2083b8a83d",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "a2c6edf50e786a17aa1a46ce66bb8e4213ea25b5257a8d83d7927f2083b8a83d",
+  "rel": "aitna/eval/programs/timber_trestle.aitna"
+}

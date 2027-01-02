@@ -10,6 +10,7 @@ the lint reasons about is the one the rig is built from.
 """
 from __future__ import annotations
 import dataclasses
+from dataclasses import replace
 from typing import Optional
 from . import ast as A
 from . import vocab
@@ -47,6 +48,23 @@ def refd_names(node) -> set:
 
     w(node)
     return out
+
+
+def free_names(node) -> set:
+    """`refd_names` without a name that a closure, a `fn` or a block inside `node` binds itself.
+    A block binds its locals in order, so the value of a `let` still reads the name outside."""
+    if isinstance(node, A.Name):
+        return {node.id}
+    if isinstance(node, A.Block):
+        out, bound = set(), set()
+        for st in node.stmts:
+            out |= free_names(st) - bound
+            bound.add(st.name)
+        return out | (free_names(node.result) - bound)
+    if isinstance(node, (A.Closure, A.FnStmt)):
+        out = free_names(node.body) - {p[0] for p in node.params}
+        return out.union(*map(free_names, getattr(node, "defaults", {}).values()))
+    return set().union(*map(free_names, child_nodes(node)))
 
 
 def called_names(node) -> set:
@@ -134,6 +152,15 @@ def finish_entries(target, material, lets):
     return [(t, mats[i % len(mats)]) for i, t in enumerate(items.items)]
 
 
+def field_path(e) -> list:
+    """`p.inner.lid` as `["p", "inner", "lid"]`; `[]` for an expression that is no such chain."""
+    path = []
+    while isinstance(e, A.FieldAcc):
+        path.insert(0, e.name)
+        e = e.base
+    return [e.id, *path] if isinstance(e, A.Name) and path else []
+
+
 def last_name(name: str, dm: dict) -> str:
     """The last name of the chain `let a = b`, `let b = …` from `name`: two names
     of one value have the same last name. `dm` maps a name to its expression."""
@@ -165,32 +192,56 @@ def block_value(body, dm: dict):
     return follow(body, dm)
 
 
-def mark_call(node, dm: dict):
-    """The Call that makes a charted mark, if `node` stands for one, else None: a
-    single `disc r on <face> [@ …]`, or a distributed `<layout> on <face> of
-    { disc/quad }` or `of [profiles]` (§4). It looks through the anchor `@` and
-    through each name in `dm`. Both spellings hold the host face on
-    `clause_expr["on"]`. The checker and the evaluator share this test."""
+def mark_subject(node, is_value=lambda name: False):
+    """The SHAPE of the charted mark `<shape> on <face>`: the expression before `on`, or None
+    when the `on` belongs to the head (a selector, a layout, a detail) or when there is none.
+    `is_value(name)` says if a bare head is the name of a value (`let badge = …`) and no call.
+    The checker and the evaluator share this function, so they read one shape (op-sem §3.9)."""
+    if not (isinstance(node, A.Call) and "on" in node.clause_expr) \
+            or node.head in vocab.ON_HEADS:
+        return None
+    bare = not node.pos and not node.named and not node.blocks
+    if node.head == "@apply" and len(node.pos) == 1 and not node.named \
+            and not isinstance(node.pos[0], A.FieldAcc):
+        return node.pos[0]                 # `(a ∖ b) on f`
+    if bare and is_value(node.head):
+        return A.Name(node.line, node.col, id=node.head)
+    return replace(node, clause_expr={k: v for k, v in node.clause_expr.items() if k != "on"})
+
+
+def on_call(node, dm: dict):
+    """The Call with an `on` clause that `node` stands for, through the anchor `@` and through
+    each name in `dm`, else None."""
     node = follow(node, dm)
     for _ in range(16):                 # a cyclic `let` must not hang the checker
         if not isinstance(node, A.At):
             break
         node = follow(node.base, dm)
-    if not (isinstance(node, A.Call) and "on" in node.clause_expr):
+    return node if isinstance(node, A.Call) and "on" in node.clause_expr else None
+
+
+def mark_call(node, dm: dict, lays_marks=lambda call: False):
+    """The Call that makes a charted mark, if `node` stands for one, else None: a
+    single `<shape> on <face> [@ …]`, or a distributed `<layout> on <face> of
+    { <shape> }` or `of [shapes]` (§4). It looks through the anchor `@` and
+    through each name in `dm`. Both spellings hold the host face on
+    `clause_expr["on"]`. A layout makes a mark when its body is a flat shape: `disc` and
+    `quad` show that by themselves, and `lays_marks(call)` answers for each other body, by
+    its type in the checker and by its value in the evaluator."""
+    node = on_call(node, dm)
+    if node is None:
         return None
 
     def is_profile(e):
         return isinstance(e, A.Call) and vocab.prim_kind(e.head) in ("disc", "quad")
-    if is_profile(node):
-        return node
-    if node.head not in ("grid", "linear", "ring", "radial"):
-        return None
+    if node.head not in vocab.LAYOUT_HEADS:
+        return node if mark_subject(node) is not None else None
     blk, items = node.blocks.get("of"), node.clause_expr.get("of")
-    if isinstance(blk, A.Closure):
-        return node if is_profile(block_value(blk.body, dm)) else None
-    if isinstance(items, A.ListLit) and items.items:
-        return node if is_profile(follow(items.items[0], dm)) else None
-    return None
+    first = block_value(blk.body, dm) if isinstance(blk, A.Closure) else \
+        follow(items.items[0], dm) if isinstance(items, A.ListLit) and items.items else None
+    if first is None:
+        return None
+    return node if is_profile(first) or lays_marks(node) else None
 
 
 def ref_closure(sd: A.ShapeDef, expr, dm: Optional[dict] = None,

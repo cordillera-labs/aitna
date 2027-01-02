@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:4de9f983843eb0725b0f14f0941267f9ed0937fc9a49e9e89816f88c246c91db",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "4de9f983843eb0725b0f14f0941267f9ed0937fc9a49e9e89816f88c246c91db",
+  "rel": "aitna/eval/programs/checker_tile_floor.aitna"
+}

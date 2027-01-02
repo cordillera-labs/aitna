@@ -803,10 +803,8 @@ fn inst_finish_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// each of which yields a plausible-looking wire on its own:
 ///   * ORDER — own-propagated before grandchild, the OPPOSITE of the
 ///     harvested-first / own-last order inside `AssetIR.finishes` itself.
-///   * NAMESPACING — the grandchild target keeps BOTH `::` (`arm::stud::dome`)
-///     while the part it paints is flattened (`arm::stud__dome`); they line up
-///     under `flat_name` (`ir.py:67`). Flattening the target instead gives the
-///     right COUNT with the wrong bytes.
+///   * NAMESPACING — the grandchild target is the id of the part that it paints,
+///     `arm::stud__dome` (AF-431).
 ///   * SPLIT — `bracket`'s `finish all` is ONE statement that expands to three
 ///     entries, so the harvested/own boundary in `sub.finishes` must be measured
 ///     against the raw statement count, not the expanded one.
@@ -831,9 +829,9 @@ fn nested_finish_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// The grandchild finish TARGETS, spelled out — the assertion that actually
 /// fails LOUDLY on the namespacing trap (a golden diff reports only "line N").
 /// Own-propagated first (`all` → plate/rib/stud, then the `rib` override), then
-/// the two grandchild entries keeping both `::`.
+/// the two grandchild entries. Each target is the id of a part, or of an instance (AF-431).
 #[test]
-fn nested_finish_probe_grandchild_targets_keep_both_namespace_separators() {
+fn nested_finish_probe_targets_have_the_spelling_of_the_part_ids() {
     let ir = compile_twin(
         "eval__programs__nested_finish_probe.aitna",
         "nested_finish_probe",
@@ -851,25 +849,29 @@ fn nested_finish_probe_grandchild_targets_keep_both_namespace_separators() {
             r#"["part","arm::rib"]"#,
             r#"["part","arm::stud"]"#,
             r#"["part","arm::rib"]"#,
-            r#"["part","arm::stud::dome"]"#,
-            r#"["part","arm::stud::shaft"]"#,
+            r#"["part","arm::stud__dome"]"#,
+            r#"["part","arm::stud__shaft"]"#,
             r#"["part","wings::0__plate"]"#,
             r#"["part","wings::0__rib"]"#,
             r#"["part","wings::0__stud"]"#,
             r#"["part","wings::0__rib"]"#,
-            r#"["part","wings::0__stud::dome"]"#,
-            r#"["part","wings::0__stud::shaft"]"#,
+            r#"["part","wings::0__stud__dome"]"#,
+            r#"["part","wings::0__stud__shaft"]"#,
             r#"["part","wings::1__plate"]"#,
             r#"["part","wings::1__rib"]"#,
             r#"["part","wings::1__stud"]"#,
             r#"["part","wings::1__rib"]"#,
-            r#"["part","wings::1__stud::dome"]"#,
-            r#"["part","wings::1__stud::shaft"]"#,
+            r#"["part","wings::1__stud__dome"]"#,
+            r#"["part","wings::1__stud__shaft"]"#,
             r#"["part","deck"]"#,
         ],
     );
-    // …and the parts they paint ARE flattened — the `::`/`__` split is intended.
-    assert!(ir.parts.iter().any(|p| p.id == "arm::stud__dome"));
+    // `arm::stud` is an instance: it stands for the parts whose id starts with it
+    for f in &ir.finishes {
+        let owner = f["target"][1].as_str().unwrap();
+        let named = |id: &str| id.strip_prefix(owner).is_some_and(|r| r.is_empty() || r.starts_with("__"));
+        assert!(ir.parts.iter().any(|p| named(&p.id)), "{owner}");
+    }
 }
 
 /// C5 combinator gate: `hinge_walker` — the full chart-free integration. A
@@ -1074,6 +1076,45 @@ fn revolve_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "revolve_probe",
         "aitna/eval/programs/revolve_probe.aitna",
     );
+}
+
+/// `length(path)`: the reference gives the same bits, and each number is the known answer. The
+/// answers with no closed form are from `mpmath` with 40 digits, split where the speed is least.
+#[test]
+fn length_probe_matches_the_golden_and_the_known_answers() {
+    use std::f64::consts::PI;
+    joint_struct_gate("eval__programs__length_probe.aitna", "length_probe");
+    let wiggle = 12.917_130_950_711_183;
+    let want = [
+        5.0,
+        PI,
+        PI / 2.0,
+        2.0,
+        5.945_954_545_384_57,
+        wiggle,
+        3.543_398_161_283_432_5,
+        1.886_967_572_042_069, // two lines of 0.7, and a quarter that is a quadratic
+        2.250_013_173_954_927, // two sharp turns, with a speed near 0
+        wiggle,                  // turned and moved
+        2.0 * wiggle,
+        40.639_741_801_008_96, // the ellipse 10 by 1: 40 E(1 − 1/100)
+        wiggle,                 // mirrored
+        2.0,
+        6.0,
+        PI / 2.0,
+        6.0,
+        12.0,
+        5.2 + 0.2 * PI, // 0.8 + 1.8 on two sides each, and four quarters of 0.1
+        2.0,
+        1.0,
+    ];
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(root().join("aitna/golden/ir_wire_postfreeze/length_probe.ir.json")).unwrap()).unwrap();
+    let parts = v["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), want.len());
+    for (p, want) in parts.iter().zip(want) {
+        let got = 2.0 * p["geo"]["child"]["params"]["max"][0].as_f64().unwrap();
+        assert!((got - want).abs() <= 1e-12 * want, "{}: {got} and not {want}", p["id"]);
+    }
 }
 
 /// P2S5b LOFT ribbon: `loft_probe` — a skinned band between two OPEN profiles →
@@ -2449,6 +2490,36 @@ fn dist_mark_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// A mark of any flat shape (op-sem §3.9): a region with holes and curves as a relief and as a
+/// decal, alone and in a layout, on a flat face and on a wall.
+#[test]
+fn mark_shapes_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__mark_shapes.aitna", "mark_shapes");
+}
+#[test]
+fn mark_shapes_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__mark_shapes.aitna",
+        "mark_shapes",
+        "aitna/eval/programs/mark_shapes.aitna",
+    );
+}
+
+/// A mark on a cone and on a sphere lies like a sticker (op-sem §3.9), as a relief and as a decal,
+/// alone and in a layout.
+#[test]
+fn sticker_marks_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__sticker_marks.aitna", "sticker_marks");
+}
+#[test]
+fn sticker_marks_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__sticker_marks.aitna",
+        "sticker_marks",
+        "aitna/eval/programs/sticker_marks.aitna",
+    );
+}
+
 /// A mark stands upright (§3.9): the four warning signs of `hazard_rail` are on the +Y wall, where
 /// the chart runs down.
 #[test]
@@ -2709,12 +2780,9 @@ fn control_pedestal_center_seat_lands_on_the_relieved_surface() {
 ///
 /// The seat is `[0,1,0,0, -1,0,0,0, 0,0,1,0.12, 0,0,0,1]` and every entry is
 /// load-bearing:
-///   * the rotation exists at all only because of `_make_frame`'s transverse
-///     reference pick — `(0,0,1)` when `abs(n[2]) < 0.9`, else `(1,0,0)`. A +Z
-///     anchor normal fails the test and takes `(1,0,0)`, giving
+///   * the rotation comes from the basis of the anchor, a +Z normal with `up: (1, 0, 0)`:
 ///     right=(0,-1,0), up=(1,0,-0.0). A port that treats a +Z-normal seat as a
-///     pure translation emits an identity rotation here. (The BRANCH is pinned,
-///     not the `<`-vs-`<=` boundary; that wants a `seat.rs` unit test.)
+///     pure translation emits an identity rotation here.
 ///   * `m[9]` is `+0.0`, NOT the `-0.0` that `up[2]` carries (and that the
 ///     `anchors` block on the same wire still shows): `0.0 + (-0.0) == +0.0`,
 ///     so it only comes out this way if the product is really formed instead of

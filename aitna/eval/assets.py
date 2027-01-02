@@ -1374,6 +1374,29 @@ ASSETS = [
      "A trestle: one heavy horizontal beam on two pairs of splayed legs. The two "
      "lower long edges of the beam have a chamfer that stops short of each end "
      "of the beam; its two upper long edges are rounded along their whole length."),
+    # ---- r56: the first module of the standard library, `import std "materials"`
+    # (constructs unnamed: no module, no material name, no direction word) ----
+    ("brass_hand_bell", "static",
+     "A brass hand bell with a turned dark wooden handle. The metal is not "
+     "polished: it has the fine straight lines that a wire brush leaves."),
+    ("kitchen_rail", "static",
+     "A wall rail for a kitchen, 60 cm long, on two wall brackets, with three "
+     "hooks on it. A small copper saucepan hangs from the middle hook. The rail, "
+     "the brackets and the hooks are stainless steel with a satin, finely lined "
+     "finish, and the copper has the same lined finish."),
+    ("door_name_plate", "static",
+     "A door name plate, 20 cm wide and 6 cm high, fixed on a dark door panel "
+     "with one screw at each end. The plate is satin aluminium, and its fine "
+     "brush lines run the long way, from left to right."),
+    ("champagne_cabinet_knob", "static",
+     "A round cabinet knob on a thin round backplate, on a small piece of white "
+     "cabinet door. The knob and the backplate are a pale champagne-gold metal "
+     "with a finely brushed, slightly dull finish."),
+    # r56, a second author after the fix of the cheatsheet: the direction of the lines
+    ("lift_call_plate", "static",
+     "A lift call plate on a piece of grey concrete wall that stands upright. "
+     "The plate is brushed steel, 24 cm wide and 9 cm high, and its brush lines "
+     "run horizontally. Two round push buttons sit side by side on it."),
     # ---- r59: the cheatsheet against the language docs, on materials and fracture
     # (constructs unnamed) ----
     ("walnut_side_table", "static",
@@ -1402,4 +1425,97 @@ ASSETS = [
      "A matte black control box for a dark room. Its front has a row of three round "
      "lamps that glow red, amber and green, and below them a flat painted stripe of "
      "yellow and black squares across the whole front."),
+
+    # ---- r63: a sweep whose section changes along the rail; three spellings, one
+    # cheatsheet each (constructs unnamed) ----
+    ("candy_column", "static",
+     "A twisted stone column, 2.4 m tall, on a square plinth. Its section is a "
+     "square, 30 cm wide at the bottom and 18 cm wide at the top, and the four "
+     "corners wind around the column two full times from bottom to top."),
+    ("ram_horn", "static",
+     "One horn of a ram, on a small round wall plaque. The horn curls outward in "
+     "a spiral of about one and a quarter turns that also moves sideways. Its "
+     "section is an oval. It stays almost as thick as at the root for the first "
+     "third of its length, and then it becomes thinner, down to a sharp point."),
+    ("aircraft_propeller", "static",
+     "A two-blade wooden aircraft propeller, 1.8 m across, on a round hub. Each "
+     "blade is widest at about one third of its length and narrower at the hub "
+     "and at the tip. Its thickness goes steadily from 5 cm at the hub to 1 cm at "
+     "the tip. The blade stands steep at the hub, about 50 degrees, and flattens "
+     "to about 15 degrees at the tip."),
+    # ---- r60: the prompt of the editor's agent, with the cheat sheet or with the pages
+    # (constructs unnamed; the last two need no page) ----
+    ("marble_chess_board", "static",
+     "A chess board, 40 cm wide, with eight by eight squares of pale and dark polished "
+     "marble with veins in it, and a dark wooden frame round it with visible grain."),
+    ("glazed_mug", "static",
+     "A pottery mug with a handle. The lower third is bare rough brown clay. Above it is "
+     "a glossy blue glaze with small darker speckles. The mug is hollow."),
+    ("golden_repair_plaque", "static",
+     "A flat plaque of white porcelain, 30 cm wide, that broke into about eight pieces and "
+     "was put together again. The cracks are filled with gold, flush with the surface."),
+    ("machinist_block", "static",
+     "A small steel block with ground faces that show fine marks in one direction. A round "
+     "brass pin goes through it, and its ends are flush. All long edges of the block have "
+     "a narrow polished chamfer."),
+    ("desk_lamp_two_joints", "animated",
+     "A desk lamp with a round base, a lower arm, an upper arm and a cone-shaped shade. The "
+     "lower arm tilts at the base and the upper arm tilts at the elbow, and the shade rides along."),
+    ("spiral_stair", "static",
+     "A spiral staircase with sixteen steps round a central post, with a thin post on the "
+     "outer end of each step and one handrail that follows the spiral above them."),
+    # ---- r61: the language pages alone, with no cheat sheet (constructs unnamed) ----
+    ("garden_gate_latch", "animated",
+     "A wooden garden gate between two square posts. The gate is made of upright boards and two cross boards. It swings open by a quarter turn on the left post and closes again, over and over, and it does not go through the posts. The metal parts that carry it are black."),
+    ("bathroom_cabinet", "static",
+     "A small wall cabinet with two doors that can open, one shelf inside and a round knob on each door. The person who uses the design can choose the finish of the whole cabinet from three named looks: oak, white paint and dark green paint. They can also change the width, and the doors must still fit."),
+    ("bottle_rack_block", "static",
+     "A block of solid wood that holds wine bottles on their sides. Its front has three rows of four round holes that go deep into the block but not through the back. The edges of the block are rounded. The number of rows and columns can change, and the block grows with them."),
+    ("ring_stacker_toy", "static",
+     "A wooden toy for a small child: a round base, an upright post and five thick rounded rings stacked on the post. The rings become smaller toward the top and each has a different bright colour. A ball sits on the top of the post. The wood of the base shows grain."),
+    ("bedside_lamp", "static",
+     "A bedside lamp: a heavy round brushed-metal foot, a thin stem, and a hollow shade of milky glass that is open at the bottom. Inside the shade is a bulb that glows warm, and you can see its light through the glass."),
+    # ---- r62: the standard library of materials (the brief does not name it) ----
+    ("walnut_wall_shelf", "static",
+     "A wall shelf. The board is a thick plank of solid walnut, 50 cm long, with the grain "
+     "along its length and end grain visible at both ends. It rests on two flat steel "
+     "brackets, and each bracket has two brass screws. The materials must look real, and "
+     "the parts must have the weight of the real thing."),
+    ("tablet_stand", "static",
+     "A small desk stand for a tablet. The body is one machined aluminium part, anodized in "
+     "blue. A round knob of brushed brass sits on its right side. It stands on four square "
+     "oak feet, 4 cm tall, and the grain of the feet stands upright, so their undersides "
+     "show end grain. The parts must have the weight of the real thing."),
+    # ---- r63: a turned plank and its grain (the brief does not name the question) ----
+    ("freight_pallet", "static",
+     "A wooden freight pallet of solid white pine, 1.2 m by 0.8 m. Three thick bearers "
+     "carry seven deck boards on top and three boards below. It lies on the floor."),
+    ("park_bench", "static",
+     "A park bench for three people, 1.5 m long, of solid teak. The seat has five slats "
+     "and the back has four. Two side frames carry them, and each one has a front leg, a "
+     "rear leg that goes up behind the back, and an arm rest."),
+    ("walnut_photo_frame", "static",
+     "A photo frame of solid walnut for a picture of 0.3 m by 0.2 m. Four strips, 35 mm "
+     "wide, meet in mitred corners. It stands upright, faces the viewer (-Y), and holds a "
+     "plain white card."),
+    ("cupboard_door", "static",
+     "A cupboard door of solid cherry, 0.5 m wide and 0.9 m tall. Two upright stiles, "
+     "three cross rails between them, and two flat panels in the openings. It stands "
+     "upright and faces the viewer (-Y). It has a small round steel knob."),
+    ("cutting_board_maple", "static",
+     "A kitchen cutting board of solid maple, 0.45 m by 0.28 m and 25 mm thick. Five long "
+     "boards side by side make the middle, and a cross piece closes each short end."),
+    ("cart_wheel_ash", "static",
+     "An old cart wheel, 0.9 m across, that stands upright. A round hub, ten straight "
+     "spokes of solid ash, and a rim of solid ash with a steel tyre round it."),
+    ("sandstone_steps", "static",
+     "Three garden steps cut from ONE single block of layered sandstone, 0.9 m wide. The "
+     "lowest step has a rounded front edge, and a shallow round basin for water is cut in "
+     "the top step."),
+    ("walnut_bowl", "static",
+     "A shallow fruit bowl, 0.32 m across, carved from ONE piece of solid walnut. Two "
+     "handles, one on each side, are carved from the same piece."),
+    ("barge_hull", "static",
+     "The empty hull of an old river barge, 6 m long, lying on the ground. Bow, middle and "
+     "stern are welded into ONE steel hull. Patches of rust spread all over it."),
 ]

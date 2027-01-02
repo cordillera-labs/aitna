@@ -1,13 +1,6 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
-      "parts": [
-        "chip"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "I-LOOSE",
       "parts": [
         "body",
@@ -16,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
+      "code": "W-BURIED",
       "parts": [
         "chip"
       ],
@@ -28,17 +21,26 @@
         [
           "body",
           "chip",
-          0.39999993965029373
-        ],
-        [
-          "body",
-          "end_cap",
-          0.19999998845159975
+          0.4
         ]
       ],
       "parts": [
         "body",
-        "chip",
+        "chip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body",
+          "end_cap",
+          0.2
+        ]
+      ],
+      "parts": [
+        "body",
         "end_cap"
       ],
       "suppressed": false

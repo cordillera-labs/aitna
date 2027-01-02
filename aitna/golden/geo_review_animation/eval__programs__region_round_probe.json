@@ -79,18 +79,26 @@
         [
           "plate",
           "m_cap",
-          0.020000003385396477
-        ],
-        [
-          "washer",
-          "m_edge",
-          0.019999504248522374
+          0.02
         ]
       ],
       "parts": [
         "m_cap",
+        "plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "washer",
+          "m_edge",
+          0.0199995
+        ]
+      ],
+      "parts": [
         "m_edge",
-        "plate",
         "washer"
       ],
       "suppressed": false

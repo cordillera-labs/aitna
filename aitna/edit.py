@@ -65,7 +65,7 @@ def _body_indent(source, sd):
     """The body's leading-whitespace convention: the indent of the first body
     statement that opens its own line, else two spaces."""
     for st in sd.body:
-        if st.line != sd.line:
+        if st.line != sd.line and not getattr(st, "clip", ""):
             off = _offset_at(source, st.line, st.col)
             bol = source.rfind("\n", 0, off) + 1
             lead = source[bol:off]
@@ -80,7 +80,7 @@ def _body_indent(source, sd):
 # among the finishes, a `joint`/`animate` among the animation. We GROUP by kind
 # (insert after the last same-section statement) rather than impose a canonical
 # order, since assets differ on where the finish run sits relative to animation.
-_NODE_SECTION = {"FinishStmt": "finish", "JointStmt": "anim", "AnimateStmt": "anim"}
+_NODE_SECTION = {"FinishStmt": "finish", "JointStmt": "anim", "AnimateStmt": "anim", "SequenceStmt": "anim", "RangesetStmt": "anim"}
 _KW_SECTION = {"finish": "finish", "joint": "anim", "animate": "anim"}
 
 
@@ -196,8 +196,8 @@ def insert_statement(source, stmt_text, shape=None, base_dir=None):
     section = _section_of_text(stmt_text)
     anchor = None
     for st in sd.body:
-        if _section_of_node(st) == section:
-            anchor = st
+        if _section_of_node(st) == section and not getattr(st, "clip", ""):
+            anchor = st             # a line of a `clip` stands in the block of the clip
     if anchor is not None:
         line_start = _offset_at(source, anchor.end_line, 1)
         nl = source.find("\n", line_start)
@@ -255,11 +255,14 @@ def extract_to_let(source, span, name, ann=None, shape=None, base_dir=None):
             raise ValueError(f'"{n}" is bound inside this statement — '
                              "the expression cannot move out of it")
 
-    o_off = _offset_at(source, owner.line, owner.col)
+    # a `clip` and a `sequence` hold `animate` lines alone, so the `let` goes before them
+    o_at = getattr(owner, "clip_at", None) or (owner.line, owner.col)
+    o_at = next(((s.line, s.col) for s in sd.body if o_at in getattr(s, "steps_at", ())), o_at)
+    o_off = _offset_at(source, *o_at)
     o_bol = source.rfind("\n", 0, o_off) + 1
     indent = source[o_bol:o_off]
     if indent.strip():                             # owner shares its line — indent by col
-        indent = " " * (owner.col - 1)
+        indent = " " * (o_off - o_bol)
     ann_txt = f": {ann}" if ann else ""
     let_line = f"{indent}let {name}{ann_txt} = {expr_text}\n"
 
@@ -330,17 +333,24 @@ def _finish_on_target(sd, source, selector):
 def upsert_finish(source, selector, material, shape=None, base_dir=None):
     """Author `finish (<selector>) with:<material>` the way a paint gesture means it:
     if a finish already targets this exact region, REPLACE it in place (repaint — keep
-    its position and any `uv:` hint, just swap the material); otherwise INSERT one,
+    its position, any `inside:` and any `uv:` hint, just swap the material); otherwise INSERT one,
     grouped with the finish run. Returns (new_source, info) with `info["replaced"]`.
     Raises on a failed checker gate."""
     nodes = _parse(source)
     sd = _find_shape(nodes, shape)
     existing = _finish_on_target(sd, source, selector)
-    uv = f" uv:{existing.uv}" if (existing is not None and existing.uv) else ""
+    keep = ""
+    if existing is not None and existing.inside is not None:
+        # the paint covers; what fills the part stays
+        i = existing.inside
+        text = source[_offset_at(source, i.line, i.col):_offset_at(source, i.end_line, i.end_col)]
+        keep = f" inside:{text}" if _IDENT.match(text) else f" inside:({text})"
+    if existing is not None and existing.uv:
+        keep += f" uv:{existing.uv}"
     # a bare NAME target (a part or a named `surface`) reads cleanly unparenthesized;
     # a selector expression needs the parens to bind `with:` correctly.
     tgt = selector.strip() if _IDENT.match(selector.strip()) else f"({selector})"
-    stmt = f"finish {tgt} with:{material}{uv}"
+    stmt = f"finish {tgt} with:{material}{keep}"
     if existing is not None:
         edited, info = replace_statement(source, existing.line, existing.col, stmt,
                                          base_dir=base_dir)

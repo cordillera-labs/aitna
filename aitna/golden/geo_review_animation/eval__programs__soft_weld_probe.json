@@ -1,0 +1,25 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "fused"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "cut",
+    "filleted",
+    "fused",
+    "mixed",
+    "zero"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/soft_weld_probe.aitna",
+  "shape": "soft_weld_probe",
+  "tier": "animation"
+}

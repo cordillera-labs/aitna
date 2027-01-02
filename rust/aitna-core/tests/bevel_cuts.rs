@@ -93,7 +93,7 @@ fn a_range_that_has_no_meaning_is_refused() {
         ("post |> bevel((∂ top) @ 0.2..0.7, radius: 0.02)", "closed rim"),
         ("post |> bevel(((∂ top) ∩ (∂ front)) @ 0.7..0.3, radius: 0.02)", "goes up"),
         ("post |> move(((∂ top) ∩ (∂ front)) @ 0.5)", "not built"),
-        ("sweep(disc(0.1)) along (segment((0, 0, 0), (0, 0, 1)) @ 0.2..0.7)", "an EDGE"),
+        ("(sweep(disc(0.1)) along (segment((0, 0, 0), (0, 0, 1)))) @ 0.2..0.7", "a part of a Path"),
     ] {
         let e = build(part).err().unwrap_or_else(|| panic!("{part} builds"));
         assert!(e.contains(says), "{part}: {e}");
@@ -180,8 +180,9 @@ fn a_rounded_rim_meets_in_a_mitre_at_a_sharp_corner() {
         assert!((got - want).abs() < 1e-7, "{solid} |> {cut}: volume {got}, want {want}");
     }
     let all = build("post |> round(0.05)").unwrap().signed_volume();
-    // Blender has 0.0331413: its balls have the same count of facets, in almost the same places
-    assert!((all - 0.0331416).abs() < 1e-7, "all the edges: {all}");
+    // Blender has 0.0331426 when each facet of its balls is cut along the shorter diagonal, as
+    // here. The count of facets is the same, and the places are almost the same
+    assert!((all - 0.0331428).abs() < 1e-7, "all the edges: {all}");
 }
 
 /// Where all the edges of a corner are cut in n steps, the corner is a ball of the same

@@ -1,14 +1,6 @@
 {
   "advisories": [
     {
-      "code": "I-CARRY",
-      "joint": "ram_slide",
-      "parts": [
-        "connecting_rod"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "W-ZFIGHT",
       "parts": [
         "columns",

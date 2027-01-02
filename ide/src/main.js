@@ -7,7 +7,8 @@
  * channels are realized in the browser at a deliberately modest cadence.
  * Posing runs entirely client-side: the pose engine (pose.mjs, conformance-
  * tested against rigmath's golden vectors) drives per-part world matrices;
- * coupled drivers interpolate the DOF tables wasm `channel_tracks` bakes.
+ * coupled drivers evaluate the functions that wasm `channel_tracks` makes of each DOF,
+ * and interpolate its tables where a DOF has no function.
  *
  * NOTHING on that loop calls a server. The page serves statically: designs live
  * in browser storage (`workspace.js`), the examples and the two reference docs
@@ -24,7 +25,6 @@ import { defaultKeymap, history as undoList, historyKeymap, isolateHistory } fro
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
-import { oneDark } from "@codemirror/theme-one-dark";
 import {
   Decoration, EditorView, keymap, lineNumbers, highlightActiveLine,
   highlightActiveLineGutter,
@@ -36,24 +36,44 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { marked } from "marked";
+import { renderDoc } from "./docs/render.js";
+import { html, setHtml } from "./trusted.js";
 import { aitnaLanguage } from "./lang.js";
 import { legacyMaterialArgEdits } from "./legacy-material-args.js";
 import {
-  describeVariant, pendingVariantValues, renderVariants, sampleVariant,
+  describeVariant, markInstant, pendingVariantValues, renderVariants, sampleVariant, variantParamsOf,
 } from "./variants.js";
 import { createSheetPanel } from "./sheet/panel.js";
-import { sampleSheet } from "./sheet/agent.js";
-import { buildSheet } from "./sheet/engine.js";
+import { sampleBranch, sampleSheet } from "./sheet/agent.js";
+import { buildSheet, coreClient, partWarning, poolSize } from "./sheet/engine.js";
+import { refuseHeld, refuseValues, splitSavedValues, variantAccepts } from "./sheet/sampler.js";
 import { paintPicks } from "./picks/control.js";
 import { createPickNotice } from "./picks/notice.js";
-import { hasPicks, optionAdvisories, paramLine, splitValues } from "./picks/picks.js";
+import { missedPill } from "./review-pill.js";
+import { AGENT_WAIT_MS, progressText, stoppedRows } from "./review-rows.js";
+import { hasPicks, optionAdvisories, paramLine, splitValues } from "../shared/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
-import { refuseValues, splitSavedValues, variantAccepts } from "./sheet/sampler.js";
-import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
+import { channelMeta, matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "../shared/pose.mjs";
+import { clipTitle } from "../shared/clips.js";
+import { Ahead } from "../shared/ahead.js";
+import { InstantSliders } from "../shared/instant.js";
+import { LiveBuild } from "./live-build.js";
+import { followed } from "../shared/slider-link.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
 import { browserStore, memoryStore } from "./history/store.js";
+import { editMessage, rewriteMessage } from "./core-edit.js";
+import { sharedModule } from "./shared-module.js";
+import { createPainter } from "./agent/painter.js";
+import { buildModel } from "./build-model.js";
+import { timeText } from "./history/dom.js";
+import { isCheckpoint, lineTo, whoText } from "./history/tree.js";
+import { createPool } from "./agent/pool.js";
 import { createRevisions } from "./agent/revisions.js";
+import { briefOf, createIdeas, MOST_IDEAS, wordsOf } from "./agent/ideas.js";
+import { createIdeasView } from "./agent/ideas-card.js";
+import { axesOf, fit } from "../shared/cell-stage.js";
+import { freeArea } from "./view/free-area.js";
+import { createSessions } from "./agent/sessions.js";
 import { createHistory, newId } from "./history/history.js";
 import { createHistoryPanel, titleOf } from "./history/panel.js";
 import { createPictures } from "./history/pictures.js";
@@ -62,13 +82,25 @@ import { FILE_ENDING, readHistory } from "./history/file.js";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
-import { slideTrack } from "./slide.js";
-import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
+import { slideTrack } from "../shared/slide.js";
+import { Explosion } from "../shared/explosion.js";
+import { ChangedParts, changedParts, shapesOf } from "../shared/changed-parts.js";
+import { BUSY_CSS, createBusy } from "../shared/busy.js";
+import { XRAY_ICON } from "./xray-icon.js";
+import { makeWorkerClient } from "./core-client.js";
+import { callWorker, respawnClient, spawnClient } from "../shared/worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
+import { CHAT_STORE, createChats } from "./agent/chats.js";
+import { createFailures } from "./agent/failures.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
-import { DirectScene } from "./three-target.js";
+import { scrubbed } from "./number-scrub.js";
+import { coreOptions, readOptions, textureControls } from "./texture-options.js";
+import { codeTheme } from "./code-theme.js";
+import { DRAWER, dragDrawer } from "./phone/drawer.js";
+import { drawPart, lengthText, nameOf } from "./phone/part-view.js";
+import { DirectScene, rowsOf } from "../shared/three-target.js";
 import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
   from "./renderer-setting.js";
 
@@ -200,29 +232,55 @@ let buildCount = 0;        // overlapping stale builds must not clear this early
 // ---- the build session (live-edit plan §4 step 2) --------------------------
 // With a bundle that has `BuildSession`, one recompile compiles the asset ONCE
 // in the build worker, and the IR, the tracks and the realize read that one
-// compile (`core-worker.js`, `sessionOp`). `buildGen` numbers the builds: each
+// compile (`shared/session-worker.js`). `buildGen` numbers the builds: each
 // recompile takes the next generation, and the worker drops a request of an
 // older generation.
 let sessionSupported = false;
 let buildGen = 0;
-const sessionCall = (msg) => callWorker(buildClient, msg);
+// Each design plays its first clip, or the one that its row of clips chose.
+const clipOf = new Map();
+const clipShown = () => clipOf.get(scenePath || curPath) ?? "";
+const sessionCall = (msg) => callWorker(buildClient, ["session_open", "session_ahead"].includes(msg.op) ? { clip: clipShown(), ...msg } : msg);
 
 // Ruling P3: the viewport keeps the last good render while a new build runs,
 // and after a build that failed, and marks it STALE (`#render-state`). It
 // also says when the textures on screen are a preview stage of the
 // progressive render. `renderState` is what `__ideTest.renderState` reads.
 const renderState = { stale: false, failed: false, preview: false };
+const busyStyle = new CSSStyleSheet();
+busyStyle.replaceSync(BUSY_CSS);
+document.adoptedStyleSheets.push(busyStyle);
+const busy = createBusy(document.getElementById("view-pane"));
+// The control that a hand moved last, until the full build of its value shows. The parts that the
+// value changes then glow, because the change can lie inside the model.
+let moved = null;          // { name, title, count }: `count` is the number of those parts
 function setRenderState({ stale = false, failed = false, preview = false } = {}) {
+  // An instant slider keeps the picture up to date while its build runs.
+  const live = stale && !failed && (instant.shown || ahead.shown);
+  if (live) stale = false;
+  const follows = stale && !failed && liveBuild.on;
   Object.assign(renderState, { stale, failed, preview });
+  if (stale && !failed) busy.show(""); else busy.hide();
+  if (failed) moved = null;
   const el = document.getElementById("render-state");
   if (!el) return;
   el.className = "";
-  if (stale) {
-    el.textContent = failed ? "stale · showing the last good render" : "stale · rebuilding…";
+  if (follows) {
+    el.textContent = "live · the full build follows the release";
+    el.classList.add("show");
+  } else if (stale) {
+    el.textContent = failed ? "stale · showing the last good render"
+      : moved ? `rebuilding · ${moved.title}…` : "stale · rebuilding…";
     el.classList.add("show", "stale");
     if (failed) el.classList.add("failed");
+  } else if (live) {
+    el.textContent = "live · the exact build follows";
+    el.classList.add("show");
   } else if (preview) {
     el.textContent = "preview textures · the full bake follows";
+    el.classList.add("show");
+  } else if (moved && glow.on) {
+    el.textContent = `${moved.title} · changed ${moved.count} of ${partMeshes.size} parts`;
     el.classList.add("show");
   } else {
     el.textContent = "";
@@ -252,6 +310,7 @@ function setMotionPending(pending, { quiet = false, held = false } = {}) {
 // the number covers the GL command submit, not the compositor's present.
 const PIPELINE_HISTORY = 50;
 const pipelineHistory = [];
+const liveHistory = [];    // the builds of a drag have a list of their own, because they are many
 let pipelineFrame = null;
 // The record whose motion waits for its frame: `motion_ms` is the time to the first
 // frame that poses the coupled joints from the table of this build.
@@ -294,8 +353,9 @@ function closePipelineRecord(rec, outcome) {
   if (rec.outcome !== outcome) rec.full_stop = outcome;
   rec.total_ms = performance.now() - rec.start;
   if (rec.outcome === "frame" && rec.first_frame_ms == null) rec.first_frame_ms = rec.total_ms;
-  pipelineHistory.push(rec);
-  if (pipelineHistory.length > PIPELINE_HISTORY) pipelineHistory.shift();
+  const list = rec.live ? liveHistory : pipelineHistory;
+  list.push(rec);
+  if (list.length > PIPELINE_HISTORY) list.shift();
 }
 let dirty = false;
 let selectedTarget = null;
@@ -359,7 +419,7 @@ const editorExtensions = [
   lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
   undoList(), bracketMatching(), highlightSelectionMatches(), lintGutter(),
   syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-  aitnaLanguage, oneDark,
+  aitnaLanguage, codeTheme,
   targetHighlightField, targetHighlightTheme,
   keymap.of([
     { key: "Mod-s", run: () => (exportSource(), true) },
@@ -393,6 +453,7 @@ let lastEditAt = 0;        // the time of the last edit (`waitForIdle`)
 function scheduleCompile() {
   clearTimeout(compileTimer);
   lastEditAt = performance.now();
+  ahead.shown = false;
   compileTimer = setTimeout(() => { compileTimer = null; recompile(); }, 400);
 }
 
@@ -1166,7 +1227,7 @@ function displayName(path) {
 async function loadFileList() {
   const designs = await ws.list();
   const sel = $("file-select");
-  sel.innerHTML = "";
+  sel.replaceChildren();
   if (designs.length) {
     const g = document.createElement("optgroup");
     g.label = "my designs";
@@ -1254,6 +1315,8 @@ function shareDisplayName(raw) {
 // the workspace only when the visitor edits it (`autosave` → `forkTransient`)
 // or clicks "save a copy" directly.
 async function openSharedDesign(payload) {
+  const leaving = agentPanel.leave();
+  if (leaving) await leaving;
   if (looking) backToWork();
   recorder.flush();
   stashCurrentBuffer();
@@ -1261,6 +1324,8 @@ async function openSharedDesign(payload) {
   const path = SHARE_PREFIX + name;
   sharedBuffer = { path, name, source: payload.src };
   scenePath = path;
+  agentPanel.opened(path);
+  if (framed && !cameraMoved()) fitted = false;     // the new design gets its own first view
   sheetPanel?.reset();
   curPath = path;
   bufferSources.set(path, payload.src);
@@ -1354,10 +1419,13 @@ function hideUpdateBanner() {
 
 // `act` is the kind of the action for the history: "open", "new" or "import".
 async function openFile(path, { skipStash = false, act = "open" } = {}) {
+  const leaving = path !== scenePath && agentPanel.leave();
+  if (leaving) await leaving;
   if (looking) backToWork();
   recorder.flush();
   if (!skipStash) stashCurrentBuffer();
   scenePath = path;
+  if (framed && !cameraMoved()) fitted = false;     // the new design gets its own first view
   sheetPanel?.reset();
   hideSharedBanner();   // leaving the shared buffer for any other design
   // Opening an example or a shared link must NOT change the design a
@@ -1372,6 +1440,7 @@ async function openFile(path, { skipStash = false, act = "open" } = {}) {
     return;
   }
   if (scenePath !== path) return;        // the visitor chose another design in the meantime
+  agentPanel.opened(path);
   await loadEditorBuffer(path, source, { markDirty: dirtyPaths.has(path), recompileScene: true,
     params: openVersions(path, source, act) });
   updateSaveButton();
@@ -1445,7 +1514,7 @@ async function forkNow() {
   dirtyPaths.delete(curPath);
   dirtyPaths.delete(name);
   curPath = name;
-  if (wasScene) scenePath = name;
+  if (wasScene) { scenePath = name; agentPanel.moved(pathBeforeFork, name); }
   // The versions of the example or the shared design go on in the new design.
   if (wasScene && versionsOf) await history.rename(versionsOf, name);
   // The user locked controls on the transient example/share before promoting
@@ -1476,7 +1545,7 @@ function showPreviewExportWarning(format, proceed) {
     bg.id = "preview-export-modal-bg";
     bg.className = "pp-modal-bg";
     bg.hidden = true;
-    bg.innerHTML = `
+    setHtml(bg, html`
       <div class="pp-modal preview-export-modal" aria-labelledby="preview-export-title">
         <div class="pp-modal-title" id="preview-export-title">Uncommitted variant preview</div>
         <p class="preview-export-description"></p>
@@ -1485,7 +1554,7 @@ function showPreviewExportWarning(format, proceed) {
           <button type="button" class="preview-export-anyway">Export anyway</button>
           <button type="button" class="preview-export-commit">⌖ LOCK IN + export</button>
         </div>
-      </div>`;
+      </div>`);
     document.body.appendChild(bg);
     previewExportModal = bg;
     installModalBehavior(bg, () => hideModal(bg));
@@ -1520,23 +1589,22 @@ function showPreviewExportWarning(format, proceed) {
 // An image that does not load must not reach a file by accident: `aitna export glb` stops,
 // and the IDE asks. "Export anyway" is the `--force` of the command.
 let imageExportModal = null;
-function showImageExportWarning(failed, proceed) {
+function showExportWarning({ title, list, why }, proceed) {
   if (!imageExportModal) {
     const bg = document.createElement("div");
     bg.id = "image-export-modal-bg";
     bg.className = "pp-modal-bg";
     bg.hidden = true;
-    bg.innerHTML = `
+    setHtml(bg, html`
       <div class="pp-modal preview-export-modal" aria-labelledby="image-export-title">
         <div class="pp-modal-title" id="image-export-title"></div>
         <pre class="image-export-list"></pre>
-        <p class="preview-export-description">The file would show the missing-texture marker
-          in place of these images.</p>
+        <p class="preview-export-description"></p>
         <div class="pp-modal-actions">
           <button type="button" class="image-export-cancel">Cancel</button>
           <button type="button" class="image-export-anyway">Export anyway</button>
         </div>
-      </div>`;
+      </div>`);
     document.body.appendChild(bg);
     imageExportModal = bg;
     installModalBehavior(bg, () => hideModal(bg));
@@ -1545,15 +1613,30 @@ function showImageExportWarning(failed, proceed) {
     });
   }
   const bg = imageExportModal;
-  bg.querySelector(".pp-modal-title").textContent =
-    `${failed.length} image${failed.length === 1 ? "" : "s"} did not load`;
-  bg.querySelector(".image-export-list").textContent = failed.map((f) => [f.message,
-    ...f.used_by.map((u) => `    ${u.channel} of part ${u.part}`)].join("\n")).join("\n");
+  bg.querySelector(".pp-modal-title").textContent = title;
+  bg.querySelector(".image-export-list").textContent = list.join("\n");
+  bg.querySelector(".preview-export-description").textContent = why;
   const cancel = bg.querySelector(".image-export-cancel");
   cancel.onclick = () => hideModal(bg);
   bg.querySelector(".image-export-anyway").onclick = () => { hideModal(bg); proceed(); };
   showModal(bg, cancel);
 }
+
+const imageWarning = (failed) => ({
+  title: `${failed.length} image${failed.length === 1 ? "" : "s"} did not load`,
+  list: failed.flatMap((f) => [f.message,
+    ...f.used_by.map((u) => `    ${u.channel} of part ${u.part}`)]),
+  why: "The file would show the missing-texture marker in place of these images.",
+});
+
+// The motions that no clip of a GLB shows. The live view shows them, because it builds the
+// model again for each value.
+const lostMotion = (review) => (review?.advisories || []).filter((a) => a.code === "E-ANIM-TARGET");
+const motionWarning = (lost) => ({
+  title: "A GLB cannot show a motion of this design",
+  list: lost.map((a) => a.msg),
+  why: "The file would hold these parts without the exact motion.",
+});
 
 // The parts that the build could not write. `aitna export glb` fails for them and names
 // each one; here the file is refused in the same way, and the button is the explicit
@@ -1566,7 +1649,7 @@ function showLostParts(lost, rest, proceed) {
     bg.id = "lost-parts-modal-bg";
     bg.className = "pp-modal-bg";
     bg.hidden = true;
-    bg.innerHTML = `
+    setHtml(bg, html`
       <div class="pp-modal preview-export-modal" aria-labelledby="lost-parts-title">
         <div class="pp-modal-title" id="lost-parts-title">The export would lose a part</div>
         <ul class="lost-parts-list"></ul>
@@ -1574,7 +1657,7 @@ function showLostParts(lost, rest, proceed) {
           <button type="button" class="lost-parts-cancel">Cancel</button>
           <button type="button" class="lost-parts-anyway"></button>
         </div>
-      </div>`;
+      </div>`);
     document.body.appendChild(bg);
     lostPartsModal = bg;
     installModalBehavior(bg, () => hideModal(bg));
@@ -1678,33 +1761,67 @@ async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = 
       () => exportGlb({ skipPreviewWarning: true, allowPartial: true }));
     return;
   }
+  const download = () => downloadGlb(r, asset.breaks?.length ? { source, path, overlays } : null);
   const failed = r.review?.failedImages || [];
   if (failed.length) {
     pill("pill-build", `glb not exported: ${failed.length} image(s) did not load`, "err");
-    showImageExportWarning(failed, () => downloadGlb(r));
+    showExportWarning(imageWarning(failed), () => exportMotion(r, download));
     return;
   }
-  downloadGlb(r);
+  await exportMotion(r, download);
 }
 
-// Write the bytes of one export build to a file.
-function downloadGlb(r) {
+async function exportMotion(r, download) {
+  const lost = lostMotion(r.review);
+  if (!lost.length) return download();
+  pill("pill-build", "glb not exported: it cannot show a motion", "err");
+  showExportWarning(motionWarning(lost), () => download());
+}
+
+// Write the bytes of one export build to a file. A design with a `break` gives a second file,
+// `NAME.pieces.glb`, as `aitna export glb` does: `broken` is the program that it comes from.
+async function downloadGlb(r, broken = null) {
   // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
   // review — not just echoed from the dropdown — so a race between the
   // dropdown and an in-flight build can never mislabel the file.
   const profile = r.review?.target?.profile || exportTarget;
   const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
-  const url = URL.createObjectURL(new Blob([r.buf], { type: "model/gltf-binary" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${stem}.glb`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const glb = (buf) => new Blob([buf], { type: "model/gltf-binary" });
+  downloadBlob(glb(r.buf), `${stem}.glb`);
+  let second = "";
+  if (broken) {
+    pill("pill-build", `exported ${stem}.glb · writing its pieces…`, "busy");
+    exporting = true;
+    const p = await corePieces(broken.source, broken.path, broken.overlays, exportTextureSizes())
+      .finally(() => { exporting = false; });
+    if (!p.ok) {
+      pill("pill-build", `exported ${stem}.glb, but not its pieces: ${p.error}`.slice(0, 160), "err");
+      return;
+    }
+    if (p.buf.byteLength) {
+      downloadBlob(glb(p.buf), `${stem}.pieces.glb`);
+      second = ` and ${stem}.pieces.glb`;
+    }
+  }
   // the file holds one key more, which closes the loop
   const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
   const lost = r.review?.failedImages?.length;
-  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`
-    + (lost ? ` WITHOUT ${lost} image(s)` : ""), lost ? "warn" : "ok");
+  const still = lostMotion(r.review).length;
+  // a part that this quality would damage has the mesh of `standard`, and the visitor sees which
+  const same = r.review?.geometry?.standard_parts || [];
+  const textures = r.review?.textures;
+  const heldBack = textures ? r.review.heldBack : [];
+  const details = (r.review?.geometry ? `, ${r.review.geometry.name} geometry detail` : "")
+    + (textures ? `, ${textures} texture detail` : "");
+  const count = (n, one) => `, ${n.toLocaleString("en")} ${one}${n === 1 ? "" : "s"}`;
+  const draws = r.review?.merge ? count(r.review.merge.draws[1], "draw") : "";
+  const triangles = r.review?.triangles ? count(r.review.triangles, "triangle") : "";
+  pill("pill-build", `exported ${stem}.glb${second} (${profile}${details}${keys}${triangles}${draws})`
+    + (same.length ? `; at standard geometry: ${same.map((p) => `${p.part} (${p.reason})`).join("; ")}` : "")
+    + (textures && !r.review.texturesFollow ? "; no texture of this design follows the texture detail" : "")
+    + (heldBack.length ? `; a limit holds back the textures of ${heldBack.join(", ")}` : "")
+    + (lost ? ` WITHOUT ${lost} image(s)` : "")
+    + (still ? " WITHOUT the exact motion" : ""), lost || still ? "warn" : "ok");
 }
 
 // ------------------------------------------------------- image capture -----
@@ -1751,17 +1868,23 @@ function placedParts(dofs, phaseOf) {
   return pw;
 }
 
+// The DOF of each joint with every channel at `phaseOf(channel)`. A joint with an exact
+// function takes that, and the table of its channel gives the others.
+function dofsAt(phaseOf) {
+  const dofs = { ...tracks?.live?.dofs };
+  const values = new Map([...channels.values()].map((st) => [st.name, sweepValue(st.meta, phaseOf(st))]));
+  for (const st of channels.values()) {
+    const v = values.get(st.name);
+    if (st.direct) dofs[st.direct] = v;
+    const table = tracks?.channels?.[st.name];
+    if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
+  }
+  return Object.assign(dofs, tracks?.follow?.((name) => values.get(name)), dofOverrides);
+}
+
 function renderCaptureFrame(phaseOverride, view = captureView()) {
   if (view.poses && asset) {
-    const dofs = {};
-    for (const st of channels.values()) {
-      const phase = phaseOverride ? (phaseOverride.get(st.name) ?? st.phase) : st.phase;
-      const v = sweepValue(st.meta, phase);
-      if (st.direct) dofs[st.direct] = v;
-      const table = tracks?.channels?.[st.name];
-      if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
-    }
-    Object.assign(dofs, dofOverrides);
+    const dofs = dofsAt((st) => phaseOverride?.get(st.name) ?? st.phase);
     const pw = placedParts(dofs, (st) => phaseOverride?.get(st.name) ?? st.phase);
     for (const [name, meshes] of partMeshes) {
       const m = pw.get(name);
@@ -1769,14 +1892,18 @@ function renderCaptureFrame(phaseOverride, view = captureView()) {
         if (m) mesh.matrix.set(...m); else mesh.matrix.identity();
       }
     }
+    explosion.frame((name) => pw.get(name), (name) => partMeshes.get(name) || []);
   }
   const gizmoWas = gizmoHelper.visible;
   const selWas = selBoxHelper.visible;
   gizmoHelper.visible = false;
   selBoxHelper.visible = false;
+  focusRoot.visible = false;
+  glow.clear();                      // the glow is a sign for the editor, and not a part of the model
   view.renderer.render(view.scene, view.camera);
   gizmoHelper.visible = gizmoWas;
   selBoxHelper.visible = selWas;
+  focusRoot.visible = true;
 }
 
 // The captured image is a DELIVERABLE, so its size must not depend on the
@@ -1786,22 +1913,25 @@ function renderCaptureFrame(phaseOverride, view = captureView()) {
 // stated anywhere. A capture instead resizes the renderer to a fixed long edge
 // at pixel ratio 1, renders, reads back, and restores. The aspect ratio still
 // follows the viewport, which is what keeps the visitor's framing honest.
+// A picture and a film take their edge from the export menu.
 const CAPTURE_LONG_EDGE = 1280;
 
-function captureSize() {
+function captureSize(edge = CAPTURE_LONG_EDGE) {
   const size = renderer.getSize(new THREE.Vector2());
   const w = Math.max(1, size.x), h = Math.max(1, size.y);
-  const s = CAPTURE_LONG_EDGE / Math.max(w, h);
+  const s = edge / Math.max(w, h);
   return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
 }
 
 // Run `fn(width, height)` with the renderer sized for a capture, then restore
 // the viewport exactly. `camera` takes the capture aspect for the duration.
-function withCaptureSize(cam, fn) {
+function withCaptureSize(cam, fn, { w, h } = captureSize()) {
   const prevRatio = renderer.getPixelRatio();
   const prev = renderer.getSize(new THREE.Vector2());
   const prevAspect = cam.aspect;
-  const { w, h } = captureSize();
+  // The picture has no controls in it, so a model that nobody moved stands in its middle.
+  const shift = cam === camera && framed && !cameraMoved() && cam.view?.enabled;
+  if (shift) cam.view.enabled = false;
   renderer.setPixelRatio(1);
   renderer.setSize(w, h, false);
   cam.aspect = w / h;
@@ -1811,6 +1941,7 @@ function withCaptureSize(cam, fn) {
   } finally {
     renderer.setPixelRatio(prevRatio);
     renderer.setSize(prev.x, prev.y, false);
+    if (shift) cam.view.enabled = true;
     cam.aspect = prevAspect;
     cam.updateProjectionMatrix();
   }
@@ -1849,21 +1980,55 @@ function readFrameRgba(w, h) {
 // canvas. `toBlob` resolves later, while `withCaptureSize` restores the
 // viewport size in the same task — and a resize clears the drawing buffer. The
 // readback closes that race: the bytes leave WebGL before anything is restored.
-function screenshotBlob(view = captureView()) {
+function screenshotBlob(view = captureView(), { edge, clear = false } = {}) {
   const pixels = withCaptureSize(view.camera, (w, h) => {
-    renderCaptureFrame(null, view);
-    return { data: readFrameRgba(w, h), w, h };
-  });
+    const gl = renderer.getContext();
+    // a browser gives a smaller buffer than it was asked for, with no error
+    if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) return null;
+    return { data: clear ? readClearRgba(w, h, view) : (renderCaptureFrame(null, view), readFrameRgba(w, h)), w, h };
+  }, captureSize(edge));
+  if (!pixels) return Promise.resolve(null);
   const c = document.createElement("canvas");
   c.width = pixels.w; c.height = pixels.h;
   c.getContext("2d").putImageData(new ImageData(pixels.data, pixels.w, pixels.h), 0, 0);
   return new Promise((resolve) => c.toBlob(resolve, "image/png"));
 }
 
+// The model alone, with no ground. The canvas has no alpha, so this takes the frame on black (`b`)
+// and on white (`w`). A pixel with the colour `c` and the coverage `a` gives `b = a c` and
+// `w = a c + (1 - a) 255`. So `a = 1 - (w - b) / 255` and `c = b / a`, also for an edge and for a ghost.
+function readClearRgba(w, h, view) {
+  const { background } = view.scene;
+  const hidden = (view.poses
+    ? [grid, anchorRoot, mountRoot, paintRoot, hoverBoxHelper, dimLine, labelSprite]
+    : view.scene.children.filter((o) => o.userData.ground)).filter((o) => o.visible);
+  for (const o of hidden) o.visible = false;
+  try {
+    const [black, white] = [0x000000, 0xffffff].map((ground) => {
+      view.scene.background = new THREE.Color(ground);
+      renderCaptureFrame(null, view);
+      return readFrameRgba(w, h);
+    });
+    for (let i = 0; i < black.length; i += 4) {
+      const gap = [0, 1, 2].reduce((n, k) => n + white[i + k] - black[i + k], 0) / 3;
+      const alpha = Math.min(1, Math.max(0, 1 - gap / 255));
+      for (let k = 0; k < 3; k++) black[i + k] = alpha ? black[i + k] / alpha : 0;
+      black[i + 3] = 255 * alpha;
+    }
+    return black;
+  } finally {
+    view.scene.background = background;
+    for (const o of hidden) o.visible = true;
+  }
+}
+
+// What the export menu says about a picture and a film.
+const pictureOptions = () => ({ edge: Number($("picture-size").value), clear: $("picture-clear").checked });
+
 async function captureScreenshot() {
   if (!curPath) return;
-  const blob = await screenshotBlob();
-  if (!blob) { pill("pill-build", "screenshot failed: canvas produced no image", "err"); return; }
+  const blob = await screenshotBlob(captureView(), pictureOptions());
+  if (!blob) { pill("pill-build", "screenshot failed: choose a smaller picture", "err"); return; }
   const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
   downloadBlob(blob, `${stem}.png`);
   pill("pill-build", `saved ${stem}.png`, "ok");
@@ -1981,7 +2146,58 @@ const GIF_FRAMES = 24;      // one full cycle, sampled evenly
 // an explicit, one-shot action with a progress pill, so the honest option is
 // to AWAIT the rebuild — a wrong file is worse than a slow one. The budget
 // below is the refusal boundary for a design far heavier than any of these.
-const GIF_GEOMETRY_BUDGET_MS = 45_000;
+const GEOMETRY_BUDGET_MS = 45_000;
+
+// One cycle of all channels together, in `count` frames. `draw(phases)` renders and reads a frame:
+// the drawing buffer does not survive the task boundary that an `await` crosses, so it does
+// both before its first `await`. Returns the text of a refusal, or null.
+async function eachFrameOfCycle(count, view, what, draw) {
+  const names = [...channels.keys()];
+  const saved = names.map((n) => {
+    const st = channels.get(n);
+    return { name: n, phase: st.phase, playing: st.playing };
+  });
+  // Which channels rebuild geometry, and so need the worker per frame.
+  const geomNames = view.poses
+    ? names.filter((n) => isGeometryChannel(channels.get(n)))
+    : [];
+  const savedParams = { ...paramVals };
+  const started = performance.now();
+  try {
+    for (let f = 0; f < count; f++) {
+      const phase = f / count;
+      if (geomNames.length) {
+        for (const n of geomNames) {
+          paramVals[n] = sweepValue(channels.get(n).meta, phase);
+        }
+        if (performance.now() - started > GEOMETRY_BUDGET_MS) {
+          return `${what} capture refused: this design rebuilds its `
+            + "geometry every frame and the rebuild is too slow to record a cycle";
+        }
+        pill("pill-build", `capturing ${what}… frame ${f + 1}/${count}`, "busy");
+        await recompile({ background: true });
+      }
+      await draw(new Map(names.map((n) => [n, phase])), f);
+    }
+    return null;
+  } finally {
+    // Restore the live channel state exactly — the capture must not leave the
+    // viewport mid-cycle relative to what the visitor had set.
+    for (const { name, phase, playing } of saved) {
+      const st = channels.get(name);
+      if (!st) continue;
+      st.phase = phase; st.playing = playing;
+      if (st.input) st.input.value = phase;
+      if (st.val) st.val.textContent = `${(phase * 100).toFixed(0)}%`;
+    }
+    if (geomNames.length) {
+      paramVals = savedParams;
+      await recompile({ background: true });
+    }
+  }
+}
+
+const cycleSeconds = () => Math.max(...[...channels.values()].map((st) => st.period || 1.6));
 
 // Render the whole GIF as bytes, with no browser download — the shared body
 // behind the click handler and the headless test hook (mirrors `screenshotBlob`
@@ -1993,78 +2209,33 @@ const GIF_GEOMETRY_BUDGET_MS = 45_000;
 async function gifBytes(view = captureView()) {
   if (!channels.size) return { ok: false, reason: "no animation channel" };
   await motion.done;             // a cycle of a rig that has no table yet stands still
-  const names = [...channels.keys()];
-  const saved = names.map((n) => {
-    const st = channels.get(n);
-    return { name: n, phase: st.phase, playing: st.playing };
-  });
-  // Which channels rebuild geometry, and so need the worker per frame.
-  const geomNames = view.poses
-    ? names.filter((n) => isGeometryChannel(channels.get(n)))
-    : [];
-  const savedParams = { ...paramVals };
-  const restore = async () => {
-    for (const { name, phase, playing } of saved) {
-      const st = channels.get(name);
-      if (!st) continue;
-      st.phase = phase; st.playing = playing;
-      if (st.input) st.input.value = phase;
-      if (st.val) st.val.textContent = `${(phase * 100).toFixed(0)}%`;
-    }
-    if (!geomNames.length) return;
-    paramVals = savedParams;
-    await recompile({ background: true });
-  };
-
-  const started = performance.now();
+  const seconds = cycleSeconds();
   const frames = [];
   let size = null;
-  try {
-    for (let f = 0; f < GIF_FRAMES; f++) {
-      const phase = f / GIF_FRAMES;
-      const override = new Map(names.map((n) => [n, phase]));
-      if (geomNames.length) {
-        for (const n of geomNames) {
-          paramVals[n] = sweepValue(channels.get(n).meta, phase);
+  const reason = await eachFrameOfCycle(GIF_FRAMES, view, "gif", (phases) => {
+    const frame = withCaptureSize(view.camera, (fullW, fullH) => {
+      renderCaptureFrame(phases, view);
+      const rgba = readFrameRgba(fullW, fullH);
+      const scale = Math.min(1, GIF_MAX_DIM / Math.max(fullW, fullH));
+      const w = Math.max(1, Math.round(fullW * scale));
+      const h = Math.max(1, Math.round(fullH * scale));
+      // Downsample (nearest-neighbour) and quantize to the fixed palette.
+      const indices = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        const srcY = Math.min(fullH - 1, Math.round((y / h) * fullH));
+        for (let x = 0; x < w; x++) {
+          const srcX = Math.min(fullW - 1, Math.round((x / w) * fullW));
+          const o = (srcY * fullW + srcX) * 4;
+          indices[y * w + x] = quantizePixel(rgba[o], rgba[o + 1], rgba[o + 2]);
         }
-        if (performance.now() - started > GIF_GEOMETRY_BUDGET_MS) {
-          await restore();
-          return { ok: false, reason: "gif capture refused: this design rebuilds its "
-            + "geometry every frame and the rebuild is too slow to record a cycle" };
-        }
-        pill("pill-build", `capturing gif… frame ${f + 1}/${GIF_FRAMES}`, "busy");
-        await recompile({ background: true });
       }
-      // Every frame is rendered AND read in one synchronous block: the drawing
-      // buffer does not survive the task boundary an `await` crosses.
-      const frame = withCaptureSize(view.camera, (fullW, fullH) => {
-        renderCaptureFrame(override, view);
-        const rgba = readFrameRgba(fullW, fullH);
-        const scale = Math.min(1, GIF_MAX_DIM / Math.max(fullW, fullH));
-        const w = Math.max(1, Math.round(fullW * scale));
-        const h = Math.max(1, Math.round(fullH * scale));
-        // Downsample (nearest-neighbour) and quantize to the fixed palette.
-        const indices = new Uint8Array(w * h);
-        for (let y = 0; y < h; y++) {
-          const srcY = Math.min(fullH - 1, Math.round((y / h) * fullH));
-          for (let x = 0; x < w; x++) {
-            const srcX = Math.min(fullW - 1, Math.round((x / w) * fullW));
-            const o = (srcY * fullW + srcX) * 4;
-            indices[y * w + x] = quantizePixel(rgba[o], rgba[o + 1], rgba[o + 2]);
-          }
-        }
-        return { indices, w, h };
-      });
-      size = { w: frame.w, h: frame.h };
-      frames.push(frame.indices);
-    }
-  } finally {
-    // Restore the live channel state exactly — the capture must not leave the
-    // viewport mid-cycle relative to what the visitor had set.
-    await restore();
-  }
-  const totalPeriod = Math.max(...names.map((n) => channels.get(n)?.period || 1.6));
-  const delayCentis = Math.max(2, Math.round((totalPeriod * 100) / GIF_FRAMES));
+      return { indices, w, h };
+    });
+    size = { w: frame.w, h: frame.h };
+    frames.push(frame.indices);
+  });
+  if (reason) return { ok: false, reason };
+  const delayCentis = Math.max(2, Math.round((seconds * 100) / GIF_FRAMES));
   return {
     ok: true,
     bytes: buildGif(frames, size.w, size.h, delayCentis),
@@ -2073,6 +2244,63 @@ async function gifBytes(view = captureView()) {
     // the count is the decisive test for it.
     distinctFrames: new Set(frames.map(frameHash)).size,
   };
+}
+
+const FILM_FPS = 30;
+const FILM_CUT_SECONDS = 4;
+const FILM_MAX_SECONDS = 30;           // a longer cycle runs faster in the film
+
+// A film as a WebM file, with no browser download: `{ ok: true, blob }`, or `{ ok: false, reason }`.
+// "motion" is one cycle of the channels, behind the cut of the x-ray if it is on. "cut" moves
+// that cut from the outside to its place and back, and a channel that plays goes on.
+async function filmBlob(kind, view = captureView(), { edge } = pictureOptions()) {
+  const cut = kind === "cut" ? xray?.cut : null;
+  if (kind === "cut" && (!cut?.on || !view.poses)) return { ok: false, reason: "open the x-ray, and put the cut in its place" };
+  if (cut && cut.at < 0.01) return { ok: false, reason: "the cut removes nothing: move its slider first" };
+  if (!cut && !channels.size) return { ok: false, reason: "no animation channel" };
+  await motion.done;
+  const { w, h } = captureSize(edge);
+  const size = { w: Math.max(2, w & ~1), h: Math.max(2, h & ~1) };     // the encoder takes even sizes alone
+  const { Film } = await import("./film.js");
+  const film = await Film.open(size.w, size.h, FILM_FPS);
+  if (!film) return { ok: false, reason: "this browser cannot encode a film" };
+  const path = curPath, turned = controls3d.enabled;
+  controls3d.enabled = false;               // the camera stands still while the film runs
+  const add = async (phases, f, count) => {
+    if (curPath !== path) throw new Error("another design is open");
+    const rgba = withCaptureSize(view.camera, (fw, fh) => {
+      renderCaptureFrame(phases, view);
+      return readFrameRgba(fw, fh);
+    }, size);
+    await film.add(rgba);
+    if (f % 10 === 0) {
+      pill("pill-build", `film… frame ${f + 1}/${count}`, "busy");
+      await new Promise((go) => setTimeout(go));     // the page stays alive
+    }
+  };
+  const end = cut?.at;
+  try {
+    if (cut) {
+      const count = FILM_CUT_SECONDS * FILM_FPS;
+      const from = [...channels].map(([n, st]) => [n, st.phase, st.playing && !isGeometryChannel(st) ? 1 / st.period : 0]);
+      for (let f = 0; f < count; f++) {
+        if (!cut.on) throw new Error("the x-ray went off");
+        cut.set({ at: end * (1 - Math.cos((2 * Math.PI * f) / count)) / 2 });
+        await add(new Map(from.map(([n, phase, speed]) => [n, (phase + (speed * f) / FILM_FPS) % 1])), f, count);
+      }
+    } else {
+      const count = Math.max(2, Math.round(Math.min(FILM_MAX_SECONDS, cycleSeconds()) * FILM_FPS));
+      const reason = await eachFrameOfCycle(count, view, "film", (phases, f) => add(phases, f, count));
+      if (reason) return { ok: false, reason };
+    }
+    return { ok: true, blob: await film.finish() };
+  } catch (e) {
+    return { ok: false, reason: `the film stopped: ${e.message}` };
+  } finally {
+    film.stop();
+    if (cut) cut.set({ at: end });
+    controls3d.enabled = turned;
+  }
 }
 
 // FNV-1a over one frame's palette indices — a cheap identity, not a checksum.
@@ -2085,21 +2313,29 @@ function frameHash(indices) {
   return hash >>> 0;
 }
 
-let gifCapturing = false;
+let capturing = false;
 
-async function captureGif() {
-  if (!curPath || !channels.size || gifCapturing) return;
-  gifCapturing = true;
+// Make the file of a cycle or of a film, and download it.
+async function captureTo(ending, make) {
+  if (!curPath || capturing) return;
+  capturing = true;
   try {
-    const r = await gifBytes();
+    const r = await make();
     if (!r.ok) { pill("pill-build", r.reason.slice(0, 90), "err"); return; }
-    const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
-    downloadBlob(new Blob([r.bytes], { type: "image/gif" }), `${stem}.gif`);
-    pill("pill-build", `saved ${stem}.gif`, "ok");
+    const name = `${displayName(curPath).replace(/\.aitna$/i, "") || "design"}${ending}`;
+    downloadBlob(r.blob, name);
+    pill("pill-build", `saved ${name}`, "ok");
   } finally {
-    gifCapturing = false;
+    capturing = false;
   }
 }
+
+const captureGif = () => captureTo(".gif", async () => {
+  const r = await gifBytes();
+  return r.ok ? { ok: true, blob: new Blob([r.bytes], { type: "image/gif" }) } : r;
+});
+const captureMotion = () => captureTo(".webm", () => filmBlob("motion"));
+const captureCut = () => captureTo(".cut.webm", () => filmBlob("cut"));
 
 function updateSaveButton() {
   const b = $("save-btn");
@@ -2144,8 +2380,13 @@ async function deleteCurrentDesign() {
   }
   try {
     await recorder.flush();
-    if (versionsOf?.path === name) { history.close(versionsOf); versionsOf = null; }
+    if (versionsOf?.path === name) {
+      await branches?.drop(versionsOf);
+      history.close(versionsOf);
+      versionsOf = null;
+    }
     await ws.remove(name);
+    await agentPanel.gone(name).catch((e) => console.warn("the chats did not leave the design:", e));
     await history.remove(name).catch((e) => console.warn("the history was not deleted:", e));
     bufferSources.delete(name);
     dirtyPaths.delete(name);
@@ -2236,7 +2477,8 @@ function advisoryToCM(adv) {
   const name = adv.parts && adv.parts[0];
   const part = name ? (asset?.parts || []).find((p) => flat(p.id) === name) : null;
   // A row about an option with no part (`review_options`) goes on the line of its param.
-  const at = !part && adv.param && curPath === (scenePath || curPath) ? paramLine(currentSource(), adv.param) : 0;
+  const said = adv.loadout ? [adv.loadout, "loadout"] : [adv.param];
+  const at = !part && said[0] && curPath === (scenePath || curPath) ? paramLine(currentSource(), ...said) : 0;
   const ref = at ? { path: curPath, line: at, col: 1, end_line: at, end_col: 1 } : part?.source_ref;
   if (!ref || ref.path !== curPath) return null;
   const r = refToRange(ref);
@@ -2336,7 +2578,13 @@ let unanswered = false;    // a foreground recompile did not say yet whether the
 
 async function recompile({ background = false } = {}) {
   const pipe = beginPipelineRecord(scenePath || curPath, background);
-  if (!background) { foregroundBuilds++; unanswered = true; pictures?.stop(); picksPause(); }
+  if (!background) {
+    liveBuild.cancel();
+    foregroundBuilds++;
+    unanswered = true;
+    pictures?.stop();
+    picksPause();
+  }
   try {
     await recompileTimed(pipe, { background });
   } finally {
@@ -2458,7 +2706,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
     };
     const rr = await timedCall(pipe, "ir", () => (session
       ? sessionCall({ op: "session_open", gen: session, source: sceneSource,
-        path: corePath(rootPath), params, overlays })
+        path: corePath(rootPath), params, overlays, background })
       : coreIr(sceneSource, corePath(rootPath), params, overlays)));
     if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; await keepAgentEdit(); return; }
     if (!rr.ok) {
@@ -2485,32 +2733,33 @@ async function recompileTimed(pipe, { background = false } = {}) {
       if (JSON.stringify(kept) !== JSON.stringify(params)) return recompile({ background });
     }
     // An old version can hold a value that is outside the domain of its param.
-    const own = background ? {} : variantParams(ir.asset);
-    const refusal = refuseValues(own, new Set(), {},
-      Object.fromEntries(Object.entries(params).filter(([name]) => name in own)));
+    const refusal = background ? "" : refuseHeld(variantParams(ir.asset), params);
     if (refusal) return refuseBuild(refusal, ir.asset);
     // The first frame does not wait for the motion. The old table stays while the
     // new one is made when the rig did not change: it still names these joints and
     // drives them over the same domains, so the motion goes on through an edit.
     // Otherwise the model stands at its rest pose until the new table arrives.
-    const oldRig = tracks && asset ? rigShape(asset) : null;
+    const oldAsset = tracks && asset ? asset : null;
     asset = ir.asset;
+    if (background && assetSource !== sceneSource) unreviewed = true;
     assetSource = sceneSource;
+    instant.built(params);
     const driven = Object.keys(asset.drivers || {}).length > 0;
-    const newRig = oldRig !== rigShape(asset);
+    const newRig = !oldAsset || !(tracks.live ? sameJoints : sameRig)(oldAsset, asset);
     if (newRig) tracks = null;
     // A rebuild for a channel that has no table finds no table either.
     const moves = driven || (movesParts(asset) && !(background && tracks));
     setMotionPending(moves, { quiet: background });
-    const loadMotion = () => {
-      if (!moves) return Promise.resolve(false);
-      motion.done = refreshTracks(sceneSource, overlays, rootPath, pipe, session, params, stillCurrent);
+    const loadMotion = (show) => {
+      if (!moves) {
+        const done = () => { if (tracks?.live) tracks = null; };
+        return show ? show().then(done) : Promise.resolve(done());
+      }
+      motion.done = refreshTracks(sceneSource, overlays, rootPath, pipe, session, params, stillCurrent, show);
       return motion.done;
     };
     answer(designState(sceneSource, overlays, params));
-    rotationalDofs = new Set(asset.joints
-      .filter((joint) => !["slide", "travel"].includes(joint.kind))
-      .map((joint) => joint.id));
+    takeJoints();
     // IR drops (a part the build dropped/errored — e.g. an attach onto an
     // un-chartable face → E-CAP) become editor error markers, so a silently
     // vanished part is visible instead of a mystery.
@@ -2518,8 +2767,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
     applyDiags();
     if (ir.drops && ir.drops.length)
       pill("pill-check", `${ir.drops.length} part${ir.drops.length > 1 ? "s" : ""} dropped`, "err");
-    owner = Object.fromEntries(asset.parts.filter((p) => p.owner)
-                                          .map((p) => [flat(p.id), p.owner]));
+    programToBreak();
     rebuildAnchorOverlays();
     rebuildMountOverlays();
     buildControls({ rewind: newRig });
@@ -2528,23 +2776,54 @@ async function recompileTimed(pipe, { background = false } = {}) {
     const beside = session ? null : loadMotion();
     // Rebuild when the hash moved, and also when the viewport does not show
     // the full-quality mesh of this hash: a cancelled build can leave an
-    // older mesh, or a preview of this one, on screen.
-    if (ir.geo_hash !== geoHash || renderedGeoHash !== ir.geo_hash || !renderedFinal) {
+    // older mesh, or a preview of this one, on screen. And rebuild when the
+    // realizer's review is gone: this build replaced the one that `setLintTier`
+    // started to bring a new one.
+    if (ir.geo_hash !== geoHash || renderedGeoHash !== ir.geo_hash || !renderedFinal
+      || (!background && !buildReview)) {
       geoHash = ir.geo_hash;
       await rebuildMeshes(sceneSource, overlays, rootPath,
         { background, pipe, session, isCurrent: stillCurrent, hash: ir.geo_hash, loadMotion });
     } else {
       pipe.stop = "geometry-unchanged";
+      ahead.shown = false;
       if (!background) setRenderState({});
       if (session) {
         await loadMotion();
+        // The rebuild of a channel that plays can take a new source before its edit does.
+        // The model is then on screen, and nothing asked about its motion.
+        if (!background && asset.channels?.length && viewportRenderer === "three") {
+          await noteMotion(session, stillCurrent);
+        }
+      }
+      // Nothing reviewed it either, and the rows of the model before it still show.
+      if (!background && unreviewed && stillCurrent() && (lintTier === "standard" || !serviceUp)) {
+        runCoreReview(sceneSource, corePath(rootPath), paramVals, overlays, lintTier);
       }
     }
     await beside;
-    // Not awaited: the build is complete, and only a jump of a joint gets better.
-    if (session && driven && !background) refineTracks(session, stillCurrent);
-    else if (session && pipe.stop === "geometry-unchanged") sessionCall({ op: "session_close", gen: session });
+    // Not awaited: the build is complete, and only the sliders and a jump of a joint get
+    // better.
+    if (!background) explosion.idle();
+    if (session && !background) {
+      findInstantSliders(session, stillCurrent).then(async () => {
+        if (driven) await refineTracks(session, stillCurrent);
+        await fillAhead(session, stillCurrent);
+        if (!driven && pipe.stop === "geometry-unchanged") sessionCall({ op: "session_close", gen: session });
+      });
+    } else if (session && pipe.stop === "geometry-unchanged") {
+      sessionCall({ op: "session_close", gen: session });
+    }
   }
+}
+
+// Read from `asset` what the pose engine asks of each joint and of each part.
+function takeJoints() {
+  rotationalDofs = new Set(asset.joints
+    .filter((joint) => !["slide", "travel"].includes(joint.kind))
+    .map((joint) => joint.id));
+  owner = Object.fromEntries(asset.parts.filter((p) => p.owner)
+                                        .map((p) => [flat(p.id), p.owner]));
 }
 
 // The workspace-relative path the core sees. An example or a shared link is
@@ -2568,54 +2847,87 @@ function editorPathForSourcePath(path) {
   return path;
 }
 
+// A button for each clip. The view plays one of them, and the loops outside the clips under it.
+function clipRow(clips, now) {
+  const row = document.createElement("div");
+  row.className = "clips";
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", "Clips");
+  for (const name of clips) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.clip = name;
+    button.textContent = clipTitle(name);
+    button.setAttribute("aria-pressed", String(name === now));
+    button.onclick = () => { clipOf.set(scenePath || curPath, name); recompile(); };
+    row.append(button);
+  }
+  return row;
+}
+
 const sourceRefIsInCurrentBuffer = (ref) =>
   !!ref && editorPathForSourcePath(ref.path) === curPath;
 
 // What a table of tracks reads of an asset: its joints, their domains and their
 // rests, and the channels that drive them. Two assets with one value here can show
-// one table.
+// one table. An instant slider gives a rest that differs from the build in its last bits.
 const rigShape = (a) => JSON.stringify([a.drivers,
-  a.joints.map((j) => [j.id, j.kind, j.dof, j.rest, j.domain, j.parent]),
-  a.channels.map((c) => [c.name, c.domain, c.mode])]);
+  a.joints.map((j) => [j.id, j.kind, j.dof, j.domain, j.parent]),
+  a.channels.map((c) => [c.name, c.domain, c.mode, c.steps, c.clip])]);
+// The picture of a live build takes the clocks as params, so the rests of its joints differ.
+const sameJoints = (a, b) => [a, b].map((x) => JSON.stringify([
+  x.joints.map((j) => [j.id, j.kind, j.parent]), x.channels.map((c) => c.name)]))
+  .every((x, _, all) => x === all[0]);
+const sameRig = (a, b) => rigShape(a) === rigShape(b)
+  && a.joints.every((j, i) => Math.abs(j.rest - b.joints[i].rest) <= 1e-9 * Math.max(1, Math.abs(j.rest)));
 
 // Can a channel move a part with no joint? The compiler says which ones do, with the
 // tables. This is the question before they arrive.
 const movesParts = (a) => (a.channels || []).some((c) => (
-  !a.joints.some((j) => j.id === c.name || j.dof === c.name)));
+  !a.joints.some((j) => j.id === c.name || (j.dof === c.name && !a.params[c.name]))));
+
+// The tables of the build session `gen`, in steps of one compile.
+async function motionOf(gen, isCurrent) {
+  for (;;) {
+    if (!isCurrent()) return { ok: false, stale: true };
+    const step = await sessionCall({ op: "session_motion_step", gen });
+    if (!step.ok) return step;
+    if (!step.value.more) return sessionCall({ op: "session_tracks", gen, samples: 24 });
+  }
+}
 
 // The table of the coupled joints. `session` is the generation of the build session
 // that holds this compile (`recompileTimed`), or null for the one-call request to
 // the compile worker. A session makes the table in steps of one compile, so a newer
-// build waits for one step at most.
+// build waits for one step at most. `show` puts the new model on screen: the model and the
+// table then change between the same two frames.
 async function refreshTracks(source, overlays, rootPath = scenePath || curPath, pipe = null,
-                             session = null, params = {}, isCurrent = () => true) {
-  const stale = { ok: false, stale: true };
-  const inSteps = async () => {
-    for (;;) {
-      if (!isCurrent()) return stale;
-      const step = await sessionCall({ op: "session_motion_step", gen: session });
-      if (!step.ok) return step;
-      if (!step.value.more) return sessionCall({ op: "session_tracks", gen: session, samples: 24 });
-    }
-  };
+                             session = null, params = {}, isCurrent = () => true, show = null) {
   const r = await timedCall(pipe, "tracks", () => (session
-    ? inSteps() : coreTracks(source, corePath(rootPath), params, overlays)));
+    ? motionOf(session, isCurrent) : coreTracks(source, corePath(rootPath), params, overlays)));
   // A newer build replaces this table, and says itself what is pending.
   if (r.stale || !isCurrent() || rootPath !== (scenePath || curPath)) return false;
+  if (show && !(await show())) return false;
   // A refusal is not an error the user must act on: coupled channels stay at
   // rest until a table arrives, exactly as they did when the service was slow.
-  tracks = r.ok ? r.value : null;
+  tracks = r.ok ? followed(r.value) : null;
+  instant.built(params);
   syncKeyControls();
   if (r.ok && pipe && motion.pending) motionFrame = pipe;
   setMotionPending(false);
   return true;
 }
 
+// Is there a joint that takes its table, because it has no exact function (`followed`)?
+const readsTable = () => Object.entries(tracks?.channels || {}).some(([, { joints }]) => (
+  Object.keys(joints).some((id) => !tracks.curves?.joints.includes(id))));
+
 // Give the table two samples where a joint jumps (a `mod` that starts again). Without
 // them the joint slides back across one sample. The search can need many compiles, so it
 // is the last work of a build: it waits until the author is idle, and it stops between two
 // compiles when a newer build starts.
 async function refineTracks(session, isCurrent) {
+  if (!readsTable()) return;
   if (!(await waitForIdle(isCurrent))) return;
   for (let more = true; more;) {
     const step = await sessionCall({ op: "session_jump_step", gen: session });
@@ -2623,7 +2935,93 @@ async function refineTracks(session, isCurrent) {
     ({ more } = step.value);
   }
   const r = await sessionCall({ op: "session_tracks", gen: session, samples: 24 });
-  if (r.ok && isCurrent()) tracks = r.value;
+  if (r.ok && isCurrent()) {
+    tracks = followed(r.value);
+    instant.renew();
+  }
+}
+
+// ---- instant sliders (`instant.js`) ------------------------------------------
+const instant = new InstantSliders({
+  program: () => [docGen, scenePath, curPath, viewportRenderer, patternShaders].join("|"),
+  params: () => asset?.params ?? {},
+  overrides: () => paramVals,
+  tracks: () => tracks,
+  changed: () => markInstant($("variant-params"), instant.sliders),
+  // A build of the values before the drag has the hash of the model on screen, so it would
+  // keep the numbers of the drag.
+  left: () => { renderedGeoHash = null; },
+  show({ rests, materials, tracks: table }) {
+    if (!modelRoot.userData?.directThree || !directScene.adjust(materials)) return false;
+    if (rests.size) {
+      asset = { ...asset, joints: asset.joints.map((j) => (
+        rests.has(j.id) ? { ...j, rest: rests.get(j.id) } : j)) };
+    }
+    tracks = table;
+    return true;
+  },
+});
+
+// ---- the options of a pick, built ahead (`ahead.js`) --------------------------
+// `shown`: the screen has such a build, and the exact one is on its way.
+const ahead = Object.assign(new Ahead(), { shown: false });
+const aheadProgram = () => [docGen, scenePath, curPath, patternShaders, clipShown(), assetSource].join("|");
+
+// Put the build of these values on screen, if it is here. The pose engine keeps the joints, because they are the same.
+async function showAhead() {
+  ahead.shown = false;
+  if (viewportRenderer !== "three" || !modelRoot.userData?.directThree || instant.shown) return;
+  const ready = ahead.find(aheadProgram(), asset, paramVals, directScene.known());
+  if (!ready) return;
+  const gen = ++buildGen;                    // a build of the old values must not take the picture back
+  const values = JSON.stringify(paramVals);
+  const isCurrent = () => gen === buildGen && values === JSON.stringify(paramVals) && !looking;
+  try {
+    const built = await directScene.build(ready.three);
+    if (!isCurrent() || (built.fresh && !(await compileScene(built.root))) || !isCurrent()) {
+      directScene.abandon(built);
+      return;
+    }
+    putOnScreen(built, { hash: ready.hash, final: true });
+    ahead.shown = true;
+    setRenderState({ stale: true });
+  } catch (error) {
+    console.warn("a build that was made ahead:", error);
+  }
+}
+
+// Build the other options of each pick that is not instant, while the author is idle.
+async function fillAhead(session, isCurrent) {
+  if (looking || viewportRenderer !== "three" || !(await waitForIdle(isCurrent))) return;
+  const values = JSON.stringify(paramVals);
+  await ahead.fill({ program: aheadProgram(), source: assetSource, path: corePath(scenePath || curPath), overlays: getOverlays(),
+    shaders: patternShaders, asset, params: { ...paramVals }, skip: instant.sliders, first: moved?.name ?? lastPick,
+    known: () => directScene.known(), call: (op, more) => sessionCall({ op, gen: session, ...more }),
+    isCurrent: () => isCurrent() && compileTimer == null && variantCompileTimer == null && values === JSON.stringify(paramVals) });
+}
+
+// Find the sliders that need no compile. It runs when the build is complete and the author
+// is idle, in steps of one compile, so a newer build waits for one step at most.
+async function findInstantSliders(session, isCurrent) {
+  if (looking || instant.holds || viewportRenderer !== "three") return;     // the sliders of another version do not move
+  const search = instant.searching = Symbol("search");
+  try {
+    if (!(await waitForIdle(isCurrent))) return;
+    let r;
+    do {
+      for (let more = true; more;) {
+        const step = await sessionCall({ op: "session_link_step", gen: session });
+        if (!step.ok || !isCurrent()) return;
+        ({ more } = step.value);
+      }
+      r = await sessionCall({ op: "session_link", gen: session, shaders: patternShaders });
+    } while (r.ok && r.value.again && isCurrent());
+    if (r.ok && isCurrent()) instant.take(r.value.link);
+  } catch (error) {
+    console.warn("no instant sliders:", error);
+  } finally {
+    if (instant.searching === search) instant.searching = null;
+  }
 }
 
 const flat = (id) => id.replaceAll("::", "__");
@@ -2836,10 +3234,10 @@ function syncSelectionFromEditor() {
 
 // ------------------------------------------------------------ three --------
 const canvas = $("gl");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });   // `xray.js` reads the stencil
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0e13);
+scene.background = new THREE.Color(0x0b0e10);
 const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
 camera.position.set(1.2, -1.4, 0.9);
 camera.up.set(0, 0, 1);                       // aitna is Z-up
@@ -2854,13 +3252,39 @@ scene.add(key);
 const rim = new THREE.DirectionalLight(0x66aaff, 0.7);
 rim.position.set(-2, 2, 1);
 scene.add(rim);
-const grid = new THREE.GridHelper(2, 20, 0x2a3a4e, 0x1a2430);
+const grid = new THREE.GridHelper(2, 20, 0x39434a, 0x1d2327);
 grid.rotation.x = Math.PI / 2;                // grid into the XY floor plane
+grid.renderOrder = 1;                         // after the depth of a cut face (`xray.js`)
 scene.add(grid);
 
 let modelRoot = new THREE.Group();
 scene.add(modelRoot);
 const partMeshes = new Map();                 // flat part name -> [Mesh]
+// The pieces of a `break` in the viewport. The file that an export writes serves here too.
+const explosion = new Explosion({
+  scene,
+  bar: $("explosion-bar"),
+  row: $("explosion-row"),
+  request: async () => {
+    const path = scenePath || curPath;
+    const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), { max: PIECES_VIEW_PX },
+      { client: piecesClient });
+    return r.ok ? r.buf : { error: r.error };
+  },
+  cancel: () => respawnClient(piecesClient, "a newer program"),
+  restOf: (part) => partWorlds(asset.joints, owner, {}).get(part),
+  lend: (name, mat) => directScene.lend(name, mat),
+});
+const programToBreak = () => explosion.program((asset.breaks || []).map((b) => b.parts.map(flat)),
+  asset.breaks?.length ? JSON.stringify(asset) : "", instant.painted);
+// The cut through the model. The tool loads with its first use.
+let xray = null;
+const openXray = async () => {
+  const { XrayTool } = await import("./xray.js");
+  xray ??= new XrayTool({ scene, camera, bar: $("xray-bar"), button: xrayBtn, compile: (root) => compileScene(root),
+    roots: () => [modelRoot, ...explosion.groups], changed: () => syncCaptureButtons() });
+  return xray;
+};
 let anchorRoot = new THREE.Group();
 scene.add(anchorRoot);
 const anchorHandles = new Map();
@@ -2886,7 +3310,7 @@ scene.add(gizmoHelper);
 
 // selected-part outline: wireframe bbox tracking the posed meshes each frame
 const selBox = new THREE.Box3();
-const selBoxHelper = new THREE.Box3Helper(selBox, 0xffc857);
+const selBoxHelper = new THREE.Box3Helper(selBox, 0xff5a14);
 selBoxHelper.visible = false;
 selBoxHelper.material.depthTest = false;
 selBoxHelper.renderOrder = 999;
@@ -2896,7 +3320,7 @@ scene.add(selBoxHelper);
 // hovering a numeric literal in the editor probes its role in the compile worker and
 // draws a dimension line / offset arrow on the affected part in the scene
 const hoverBox = new THREE.Box3();
-const hoverBoxHelper = new THREE.Box3Helper(hoverBox, 0x27c7ff);
+const hoverBoxHelper = new THREE.Box3Helper(hoverBox, 0xff5a14);
 hoverBoxHelper.visible = false;
 hoverBoxHelper.material.depthTest = false;
 hoverBoxHelper.renderOrder = 998;
@@ -2906,7 +3330,7 @@ const AXIS_COLORS = [0xff5d6c, 0x3ddc84, 0x4aa3ff];
 const dimLine = new THREE.LineSegments(
   new THREE.BufferGeometry().setAttribute("position",
     new THREE.BufferAttribute(new Float32Array(6 * 3), 3)),
-  new THREE.LineBasicMaterial({ color: 0x27c7ff, depthTest: false }),
+  new THREE.LineBasicMaterial({ color: 0xff5a14, depthTest: false }),
 );
 dimLine.renderOrder = 1000;
 dimLine.visible = false;
@@ -2930,7 +3354,7 @@ let hoverFlats = [];        // flat part names the probe anchors to
 
 function setLabel(text, colorHex) {
   labelCtx.clearRect(0, 0, 256, 64);
-  labelCtx.font = "600 30px 'JetBrains Mono', ui-monospace, monospace";
+  labelCtx.font = "600 30px Text, ui-sans-serif, sans-serif";
   labelCtx.textAlign = "center";
   labelCtx.textBaseline = "middle";
   labelCtx.fillStyle = "#" + colorHex.toString(16).padStart(6, "0");
@@ -2961,7 +3385,7 @@ const fmt = (v) => {
 };
 const annotColor = (probe) =>
   probe.component != null && probe.vec_len === 3
-    ? AXIS_COLORS[probe.component] : 0x27c7ff;
+    ? AXIS_COLORS[probe.component] : 0xff5a14;
 
 // per-frame: anchor the annotation to the (possibly animating) part meshes
 const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0),
@@ -3048,17 +3472,25 @@ function updateHoverAnnotation() {
   }
 }
 
+let framed = null;            // where `frameCamera` put the camera: { position, target }
 function sizeViewport() {
   const pane = $("view-pane");
   const w = pane.clientWidth, h = pane.clientHeight;
+  if (!w || !h) return;                            // the drawer of a phone covers all of it
+  const ratio = Math.min(devicePixelRatio, 2);
+  if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
   renderer.setSize(w, h, false);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  if (framed && !cameraMoved()) frameCamera();     // a panel opened or closed
   if (staged) {
     staged.camera.aspect = w / h;
     staged.camera.updateProjectionMatrix();
   }
+  // A new size clears the canvas, and the browser paints before the next `tick`. Without a picture here
+  // the viewport goes blank at each step of a drag.
+  if (stagedOn && staged) renderer.render(staged.scene, staged.camera);
+  else renderer.render(scene, camera);
 }
 new ResizeObserver(sizeViewport).observe($("view-pane"));
 
@@ -3134,20 +3566,22 @@ function setGizmoMode(mode) {
   }
 }
 
+const SVG = (p) => html`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const TOOLS = [
-  ["select", "\u2316", "select", "select \u2014 pick, no gizmo (Q)"],
-  ["translate", "\u2725", "move", "move (W)"],
-  ["rotate", "\u27f2", "rotate", "rotate (E)"],
-  ["scale", "\u2922", "scale", "scale (R)"],
-  ["paint", "\u25a8", "paint", "paint face \u2014 pick a face, author a finish (P)"],
+  ["select", SVG(html`<path d="M3 2l9.5 5.2-4.2 1.1L6.2 12.5z"/>`), "select", "select \u2014 pick, no gizmo (Q)"],
+  ["translate", SVG(html`<path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2"/>`), "move", "move (W)"],
+  ["rotate", SVG(html`<path d="M3.2 5.2a5.6 5.6 0 1 1-.7 4"/><path d="M2.6 1.8v3.7h3.7"/>`), "rotate", "rotate (E)"],
+  ["scale", SVG(html`<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-5 5M2.5 13.5l5-5"/>`), "scale", "scale (R)"],
+  ["paint", SVG(html`<path d="M2.5 2.5h9v3.5h-9zM11.5 4.2h2v4H7.5v2M6.5 10.2h2v4h-2z"/>`), "paint", "paint face \u2014 pick a face, author a finish (P)"],
 ];
 const toolBtns = new Map();
 let handlesBtn = null;
 let handlesVisible = true;
 let controlsBtn = null;
+let xrayBtn = null;
 // A desktop has room for persistent sliders. On a phone they otherwise hide
 // the model, so start closed and expose them from the same reachable toolbar.
-const controlsMedia = window.matchMedia("(max-width: 700px)");
+const controlsMedia = window.matchMedia("(max-width: 700px), (max-height: 500px) and (pointer: coarse)");   // a phone, also on its side
 let controlsOpen = !controlsMedia.matches;
 
 function updateControlsVisibility() {
@@ -3160,6 +3594,7 @@ controlsMedia.addEventListener("change", (event) => {
   // while they remain in the phone layout.
   controlsOpen = !event.matches;
   updateControlsVisibility();
+  placeControls();
 });
 
 function buildToolbar() {
@@ -3168,38 +3603,52 @@ function buildToolbar() {
   bar.setAttribute("aria-label", "model tools");
   for (const [mode, icon, label, tip] of TOOLS) {
     const btn = document.createElement("button");
-    btn.innerHTML = `<span class="tool-icon" aria-hidden="true">${icon}</span><span class="tool-label">${label}</span>`;
+    setHtml(btn, html`<span class="tool-icon" aria-hidden="true">${icon}</span><span class="tool-label">${label}</span>`);
     btn.title = tip;
     btn.setAttribute("aria-label", tip);
     btn.dataset.mode = mode;
     btn.onclick = () => setGizmoMode(mode);
     btn.dataset.baseTitle = tip;
+    btn.className = "desk-only";          // a phone has them in the drawer, for a part (`paintPart`)
     bar.appendChild(btn);
     toolBtns.set(mode, btn);
     if (SERVER_MODES.has(mode)) needsService(btn, mode === "paint" ? "face paint" : "direct modelling");
   }
   const sep = document.createElement("div");
-  sep.className = "sep";
+  sep.className = "sep desk-only";
   bar.appendChild(sep);
   handlesBtn = document.createElement("button");
-  handlesBtn.innerHTML = '<span class="tool-icon" aria-hidden="true">◉</span><span class="tool-label">handles</span>';
+  setHtml(handlesBtn, html`<span class="tool-icon" aria-hidden="true">${SVG(html`<circle cx="8" cy="8" r="2"/><path d="M8 1.5V4M8 12v2.5M1.5 8H4M12 8h2.5"/>`)}</span><span class="tool-label">handles</span>`);
   handlesBtn.title = "anchor / mount handles (H)";
   handlesBtn.setAttribute("aria-label", handlesBtn.title);
+  handlesBtn.className = "desk-only";
   handlesBtn.onclick = () => setHandlesVisible(!handlesVisible);
   bar.appendChild(handlesBtn);
   controlsBtn = document.createElement("button");
-  controlsBtn.innerHTML = '<span class="tool-icon" aria-hidden="true">☷</span><span class="tool-label">controls</span>';
+  setHtml(controlsBtn, html`<span class="tool-icon" aria-hidden="true">${SVG(html`<path d="M2 4.5h12M2 11.5h12"/><circle cx="10.5" cy="4.5" r="1.8" fill="currentColor"/><circle cx="5.5" cy="11.5" r="1.8" fill="currentColor"/>`)}</span><span class="tool-label">controls</span>`);
   controlsBtn.title = "show / hide controls";
   controlsBtn.setAttribute("aria-label", controlsBtn.title);
+  controlsBtn.className = "desk-only";
   controlsBtn.onclick = () => {
     controlsOpen = !controlsOpen;
     updateControlsVisibility();
   };
   bar.appendChild(controlsBtn);
+  xrayBtn = document.createElement("button");
+  xrayBtn.id = "xray-btn";
+  setHtml(xrayBtn, html`<span class="tool-icon" aria-hidden="true">${XRAY_ICON}</span><span class="tool-label">x-ray</span>`);
+  xrayBtn.title = "x-ray: cut through the model to see inside";
+  xrayBtn.setAttribute("aria-label", xrayBtn.title);
+  xrayBtn.setAttribute("aria-pressed", "false");
+  xrayBtn.onclick = async () => {
+    (await openXray()).toggle();
+    if (framed && !cameraMoved()) frameCamera();     // its bar takes a part of the viewport
+  };
+  bar.appendChild(xrayBtn);
   // The staged preview (plan Part F). It lives on the viewport toolbar, which
   // the phone layout also shows, so the mode is reachable on every viewport.
   stagedBtn = document.createElement("button");
-  stagedBtn.innerHTML = '<span class="tool-icon" aria-hidden="true">◐</span><span class="tool-label">staged</span>';
+  setHtml(stagedBtn, html`<span class="tool-icon" aria-hidden="true">${SVG(html`<circle cx="8" cy="8" r="5.8"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="currentColor"/>`)}</span><span class="tool-label">staged</span>`);
   stagedBtn.title = "staged preview: load the exported glb back and light it (three.js replay)";
   stagedBtn.setAttribute("aria-label", stagedBtn.title);
   stagedBtn.setAttribute("aria-pressed", "false");
@@ -3232,10 +3681,12 @@ function updateToolbar() {
     context.textContent = `${target} · ${tool}${supported ? "" : " unavailable"}`;
     context.classList.toggle("unavailable", !supported);
   }
+  paintPart();
 }
 
 function setHandlesVisible(v) {
   handlesVisible = !!v;
+  $("mobile-handles-toggle").checked = handlesVisible;
   anchorRoot.visible = handlesVisible;
   mountRoot.visible = handlesVisible;
   updateToolbar();
@@ -3275,7 +3726,7 @@ function showPaintHighlight(cand, partName) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(tris, 3));
   const mat = new THREE.MeshBasicMaterial({
-    color: 0x27c7ff, transparent: true, opacity: 0.5,
+    color: 0xff5a14, transparent: true, opacity: 0.5,
     depthWrite: false, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
@@ -3322,7 +3773,7 @@ function ensurePaintPanel() {
   p.id = "paint-panel";
   p.hidden = true;
   p.setAttribute("aria-label", "Paint face");
-  p.innerHTML = `
+  setHtml(p, html`
     <div class="pp-head"><span>PAINT FACE</span><button class="pp-x" title="close (Esc)">✕</button></div>
     <div class="pp-part">—</div>
     <div class="pp-cands"></div>
@@ -3336,7 +3787,7 @@ function ensurePaintPanel() {
       <datalist id="pp-mat-list"></datalist>
     </div>
     <div class="pp-actions"><button class="pp-apply">apply</button></div>
-    <div class="pp-note"></div>`;
+    <div class="pp-note"></div>`);
   $("view-pane").appendChild(p);
   paintPanel = p;
   paintEls = {
@@ -3367,9 +3818,9 @@ function closePaintPanel() {
 
 function renderCandidates() {
   const el = paintEls.cands;
-  el.innerHTML = "";
+  el.replaceChildren();
   if (!paint || !paint.candidates.length) {
-    el.innerHTML = `<div class="pp-empty">no selector found for this face</div>`;
+    setHtml(el, html`<div class="pp-empty">no selector found for this face</div>`);
     return;
   }
   paint.candidates.forEach((c, i) => {
@@ -3422,7 +3873,7 @@ async function paintPick(clientX, clientY) {
   if (!partName || !hit.face) {
     ensurePaintPanel(); paintPanel.hidden = false;
     paintEls.part.textContent = "unnamed mesh";
-    paint = null; paintEls.cands.innerHTML = "";
+    paint = null; paintEls.cands.replaceChildren();
     paintNote("this mesh has no addressable part", "err");
     return;
   }
@@ -3598,7 +4049,8 @@ function installModalBehavior(bg, close) {
 function showModal(bg, initialFocus) {
   modalFocusReturn.set(bg, document.activeElement);
   bg.hidden = false;
-  requestAnimationFrame(() => initialFocus?.focus());
+  // At once: a frame later the person can be in a field of the window, or press a key.
+  initialFocus?.focus();
 }
 
 function hideModal(bg) {
@@ -3614,7 +4066,7 @@ function ensureShareModal() {
   const bg = document.createElement("div");
   bg.id = "share-modal-bg";
   bg.hidden = true;
-  bg.innerHTML = `
+  setHtml(bg, html`
     <div class="share-modal" aria-labelledby="share-modal-title">
       <div class="pp-modal-title" id="share-modal-title">Share this design</div>
       <div class="pp-modal-sub">The link carries your source, camera, params, profile and
@@ -3630,7 +4082,7 @@ function ensureShareModal() {
       </label>
       <div class="share-note"></div>
       <div class="share-modal-actions"><button class="pp-modal-cancel" type="button">close</button></div>
-    </div>`;
+    </div>`);
   document.body.appendChild(bg);
   shareModal = bg;
   shareEls = {
@@ -3713,7 +4165,7 @@ function ensureNameModal() {
   const bg = document.createElement("div");
   bg.id = "pp-modal-bg";
   bg.hidden = true;
-  bg.innerHTML = `
+  setHtml(bg, html`
     <div class="pp-modal" aria-labelledby="name-modal-title">
       <div class="pp-modal-title" id="name-modal-title">Name this piece</div>
       <div class="pp-modal-sub">Give this piece a name so you can paint it on its own.</div>
@@ -3722,7 +4174,7 @@ function ensureNameModal() {
         <button class="pp-modal-cancel">cancel</button>
         <button class="pp-modal-ok">name it</button>
       </div>
-    </div>`;
+    </div>`);
   document.body.appendChild(bg);
   nameModal = bg;
   nameEls = {
@@ -3801,17 +4253,20 @@ let lastReview = null;
 // The geometry review of the Rust core, for the model on screen:
 //   null                          — no core review belongs to this model (the
 //                                   service reviewed it, or no final frame yet)
-//   { state: "running" }          — the review worker has it
+//   { state: "running" }          — the review worker has it. With `advisories` and `not_run` it
+//                                   has the first rows (`review-rows.js`)
 //   { state: "failed", reason }   — it gave no answer: NOTHING was measured
 //   { state: "done", tier, advisories, not_run } — the answer
 // Only `done` with an empty `not_run` lets a short advisory list read as clean.
 let coreReviewState = null;
 let buildReview = null;              // the realizer's own envelope, kept to merge
 let coreReviewDone = Promise.resolve();   // settles when the newest review does
+let coreReviewRows = Promise.resolve();   // settles when it has its first rows
 let coreReviewSeq = 0;
+let unreviewed = false;    // no review read the model on screen: a channel showed a new source before its edit did, or the level changed
 
 function showReview() {
-  const core = coreReviewState?.state === "done" ? coreReviewState : null;
+  const core = coreReviewState?.advisories ? coreReviewState : null;
   applyReview(!buildReview ? null : {
     ...buildReview,
     advisories: [...(buildReview.advisories || []), ...(core?.advisories || []),
@@ -3826,7 +4281,8 @@ function showReview() {
   if (el.hidden) { el.textContent = "—"; el.title = ""; return; }
   if (st?.state === "running" || st?.options_running) {
     el.className = "pill busy";
-    el.textContent = st.options_running ? "options review…" : "review running…";
+    el.textContent = !st.options_running ? progressText(st.advisories && st)
+      : st.options_left ? `options review, ${st.options_left} left…` : "options review…";
     el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review ${st.options_running
       ? "of each other option" : ""} is running`;
   } else if (st?.state === "failed") {
@@ -3834,9 +4290,8 @@ function showReview() {
     el.textContent = "⚠ review not run";
     el.title = `the geometry review gave no answer, so nothing was measured: ${st.reason}`;
   } else {
-    el.className = "pill warn";
-    el.textContent = `⚠ ${missed.length} check${missed.length > 1 ? "s" : ""} incomplete`;
-    el.title = missed.map((n) => `${n.code} (${n.reason}): ${n.msg}`).join("\n\n");
+    const { className, text, title } = missedPill(missed);
+    Object.assign(el, { className, textContent: text, title });
   }
 }
 
@@ -3844,9 +4299,29 @@ function showReview() {
 // review of the model before it goes away. A background rebuild (a geometry
 // channel that plays) shows the same design in another pose and keeps it.
 function takeBuildReview(src, { background = false } = {}) {
+  const before = lostMotion(buildReview);
   try { buildReview = typeof src === "string" ? (src ? JSON.parse(src) : null) : (src || null); }
   catch { buildReview = null; }
+  // A rebuild that plays a channel makes no clip, so it says nothing about the file.
+  if (background && buildReview && !lostMotion(buildReview).length) addNotes(before);
   if (!background) dropCoreReview();
+  showReview();
+}
+
+function addNotes(rows) {
+  if (!buildReview) return;
+  const rest = (buildReview.advisories || []).filter((a) => a.code !== "E-ANIM-TARGET"
+    && (a.code !== "W-ANIM-GEOM" || !rows.some((r) => r.channel.split(", ").includes(a.channel))));
+  buildReview = { ...buildReview, advisories: [...rest, ...rows] };
+}
+
+// Ask what a GLB of this design cannot show, for the direct viewport, which writes none.
+// The model is on screen. The build waits for the answer, because a channel that plays
+// starts the next build at once, and that build replaces the session.
+async function noteMotion(session, isCurrent) {
+  const r = await sessionCall({ op: "session_motion_notes", gen: session, target: exportTarget });
+  if (!r.ok || !isCurrent()) return;
+  addNotes(r.value);
   showReview();
 }
 
@@ -3866,30 +4341,61 @@ function dropCoreReview() {
 function runCoreReview(source, path, live, overlays, tier) {
   const params = { ...live };       // the review of the options starts later
   dropCoreReview();
+  unreviewed = false;
   if (!reviewClient.worker) spawnClient(reviewClient);
   const seq = coreReviewSeq;
-  reviewClient.timeoutMs = buildClient.timeoutMs;    // a shared design keeps its tight budget
+  // a shared design keeps its tight budget
+  reviewClient.timeoutMs = sharedUntrusted ? buildClient.timeoutMs : REVIEW_TIMEOUT_MS;
   coreReviewState = { state: "running" };
   showReview();
-  coreReviewDone = coreReview(source, path, params, overlays, tier).then((r) => {
+  let rows = null, first = () => {};
+  coreReviewRows = new Promise((go) => { first = go; });
+  const show = (state, value) => {
+    coreReviewState = { state, tier, advisories: value.advisories || [], not_run: value.not_run || [] };
+  };
+  coreReviewDone = coreReview(source, path, params, overlays, tier, (value) => {
     if (seq !== coreReviewSeq) return;
-    coreReviewState = r.ok
-      ? { state: "done", tier, advisories: r.value.advisories || [], not_run: r.value.not_run || [] }
-      : { state: "failed", reason: r.error || "no answer" };
-    const more = r.ok && hasPicks(asset?.params);
+    show("running", rows = value);
+    showReview();
+    first();
+  }).then((r) => {
+    if (seq !== coreReviewSeq) return;
+    const why = r.error || "no answer";
+    // a review that stops keeps the rows that it has
+    if (r.ok || rows) show("done", r.ok ? r.value : stoppedRows(rows, why));
+    else coreReviewState = { state: "failed", reason: why };
+    const picks = hasPicks(asset?.params) || asset?.loadouts?.length > 0, more = r.ok && picks;
+    if (!r.ok && rows && picks)
+      coreReviewState.options_not_run = [{ code: "options", reason: "unfinished", msg: `no other option is reviewed: ${why}` }];
     if (more) coreReviewState.options_running = true;
     showReview();
     return more && reviewOptions(seq, source, path, params, overlays, tier);
   });
 }
 
-// The review of each OTHER option of each pick. It builds the model once for each option,
-// so its rows come after the review of the model on screen.
+// The review of each OTHER option of each pick, and of each loadout. It builds the model once for each option,
+// so its rows come after the review of the model on screen: one call for each option, each
+// one when the author is idle, and the rows of an option show when they are there. An edit
+// that changes the model stops it (`dropCoreReview`).
 async function reviewOptions(seq, source, path, params, overlays, tier) {
-  const r = await coreReviewOptions(source, path, params, overlays, tier);
-  if (seq !== coreReviewSeq) return;
-  Object.assign(coreReviewState, { options_running: false }, r.ok ? { options: r.value.options }
-    : { options_not_run: [{ code: "options", reason: "error", msg: r.error || "no answer" }] });
+  const current = () => seq === coreReviewSeq;
+  const st = coreReviewState;
+  st.options = [];
+  for (let at = 0, count = 1; at < count; at += 1) {
+    if (!(await waitForIdle(current))) return;
+    const r = await coreReviewOption(source, path, params, overlays, tier, at);
+    if (!current()) return;
+    if (!r.ok) {
+      const left = at ? `${count - at} of ${count} options are not reviewed: ` : "";
+      st.options_not_run = [{ code: "options", reason: "error", msg: left + (r.error || "no answer") }];
+      break;
+    }
+    count = r.value.count;
+    st.options.push(...r.value.options);
+    st.options_left = count - at - 1;
+    showReview();
+  }
+  st.options_running = false;
   showReview();
 }
 
@@ -3905,10 +4411,11 @@ function applyReview(src) {
   catch { rev = null; }
   lastReview = rev;
   const all = (rev && rev.advisories) || [];
-  // The review grades the MESH. A row of the `build` stage grades what the export carries, except E-DROP. The header pills and the inline markers speak about parts, so they
+  // The review grades the MESH. A row of the `build` stage grades what the export carries, except E-DROP and E-ANIM-TARGET. The header pills and the inline markers speak about parts, so they
   // take the review alone. An I-* row is a suggestion: it gets a marker and no pill. The staged preview reports the W-ANIM-* tier,
   // where a channel — not a part — is the subject.
-  const marked = all.filter((a) => a.stage !== "build" || a.code === "E-DROP");
+  const marked = all.filter((a) => a.stage !== "build"
+    || a.code === "E-DROP" || a.code === "E-ANIM-TARGET");
   const advs = marked.filter((a) => !a.code.startsWith("I-"));
   const finishAdvs = advs.filter((a) => a.code.startsWith("W-FINISH"));
   const otherAdvs = advs.filter((a) => !a.code.startsWith("W-FINISH"));
@@ -3943,8 +4450,9 @@ function applyReview(src) {
     if (!otherAdvs.length) { re.hidden = true; re.title = ""; }
     else {
       const drops = otherAdvs.filter((a) => a.code === "E-DROP").length;
-      const floats = otherAdvs.filter((a) => a.code === "W-FLOAT").length;
-      const rest = otherAdvs.length - drops - floats;
+      const floating = otherAdvs.filter((a) => a.code === "W-FLOAT");
+      const floats = floating.reduce((n, a) => n + (a.parts?.length || 1), 0);  // one row can name many copies
+      const rest = otherAdvs.length - drops - floating.length;
       const bits = [];
       if (drops) bits.push(`${drops} dropped`);
       if (floats) bits.push(`${floats} floating`);
@@ -3987,7 +4495,9 @@ async function setEditorSourceRef(target, extra = "",
                                   { moveCursor = true, focusEditor = false } = {}) {
   // A source jump selects the Source activity. Viewport picks respect an
   // intentionally collapsed editor, while an explicit jump button reopens it.
-  if ((focusEditor && (layout.editorHidden || layout.editorTab !== "source"))
+  if (controlsMedia.matches) {
+    if (focusEditor) setPaneView("source", true);
+  } else if ((focusEditor && (layout.editorHidden || layout.editorTab !== "source"))
       || (!layout.editorHidden && layout.editorTab !== "source")) {
     setPaneView("source", true);
   }
@@ -4004,6 +4514,7 @@ async function setEditorSourceRef(target, extra = "",
   buildControls();
   applyGizmo();
   highlightOutlineSelection();
+  if (!focusEditor) showPart(selectedTarget && { kind: selectedTarget.kind, name: selectedTarget.id, span: selectedTarget.source_ref });
   if (!target?.source_ref) {
     applyTargetHighlight(null);
     return;
@@ -4036,6 +4547,14 @@ async function setEditorSourceRef(target, extra = "",
   if (focusEditor) editor.focus();
 }
 
+// The ray of `raycaster` through a point of the page.
+function aimAt(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+}
+
 function pickTarget(clientX, clientY) {
   // nearest hit wins ACROSS anchors / mounts / parts — categorical priority
   // here made clicks land on handles hidden behind the model (wrong source
@@ -4043,10 +4562,7 @@ function pickTarget(clientX, clientY) {
   // surface is still clickable.
   const HANDLE_BIAS = 0.02;
   if (!asset) return null;
-  const rect = canvas.getBoundingClientRect();
-  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-  raycaster.setFromCamera(pointer, camera);
+  aimAt(clientX, clientY);
   const candidates = [];
   for (const hit of handlesVisible ? raycaster.intersectObjects(anchorRoot.children, true) : []) {
     const anchorId = hit.object.userData.anchorId || hit.object.parent?.userData?.anchorId;
@@ -4058,7 +4574,19 @@ function pickTarget(clientX, clientY) {
     const target = jointId ? jointMountTarget(jointById(jointId)) : null;
     if (target?.source_ref) candidates.push({ target, dist: hit.distance - HANDLE_BIAS });
   }
-  for (const hit of raycaster.intersectObjects(modelRoot.children, false)) {
+  if (xray?.on) {
+    // what the cut removed takes no click, and a cut face belongs to its part
+    const hit = xray.cut.pick(raycaster);
+    const target = hit && makePartTarget(partById(hit.part));
+    if (target?.source_ref) candidates.push({ target, dist: hit.distance });
+    candidates.sort((a, b) => a.dist - b.dist);
+    return candidates[0]?.target || null;
+  }
+  for (const { part, distance } of explosion.hits(raycaster)) {
+    const target = makePartTarget(partById(part));
+    if (target?.source_ref) candidates.push({ target, dist: distance });
+  }
+  for (const hit of raycaster.intersectObjects(modelRoot.children.filter((m) => m.visible), false)) {
     const partId = hit.object.userData.partId;
     const name = hit.object.userData.partName;
     const part = partId ? partById(partId)
@@ -4090,7 +4618,7 @@ function rebuildAnchorOverlays() {
     group.userData.anchorId = anchor.id;
     const sphere = new THREE.Mesh(
       new THREE.SphereGeometry(0.016, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0x66aaff }),
+      new THREE.MeshBasicMaterial({ color: 0xe4eaed }),
     );
     sphere.userData.anchorId = anchor.id;
     group.add(sphere);
@@ -4101,7 +4629,7 @@ function rebuildAnchorOverlays() {
           new THREE.Vector3(0, 0, -0.08),
           new THREE.Vector3(0, 0, 0.08),
         ]),
-        new THREE.LineBasicMaterial({ color: 0x66aaff }),
+        new THREE.LineBasicMaterial({ color: 0xe4eaed }),
       );
       line.userData.anchorId = anchor.id;
       group.add(line);
@@ -4189,9 +4717,10 @@ const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
 const compileClient = makeWorkerClient("compile", 15000);
 const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS, { enabled: !wasmDisabled });
 // The geometry review. It spawns with the first review, and a review that a
-// newer build made stale is stopped by a respawn: it holds no session, so the
-// only cost is one more module load.
-const reviewClient = makeWorkerClient("review", WASM_WORKER_TIMEOUT_MS);
+// newer build made stale is stopped by a respawn: it holds the shapes of the last
+// review alone, so the only cost is one more module load.
+const REVIEW_TIMEOUT_MS = 120_000;   // nothing waits for it, and an edit stops it
+const reviewClient = makeWorkerClient("review", REVIEW_TIMEOUT_MS);
 // The export. It spawns with the first export, so a long clip at a high key count
 // never holds the worker of the live view.
 const EXPORT_TIMEOUT_MS = 180_000;
@@ -4200,55 +4729,33 @@ const exportClient = makeWorkerClient("export", EXPORT_TIMEOUT_MS);
 const coreCheck = (source, path, overlays, styles = "") =>
   callWorker(compileClient, { op: "check", source, path, overlays, styles });
 const coreIr = (source, path, params, overlays) =>
-  callWorker(compileClient, { op: "ir", source, path, params, overlays });
+  callWorker(compileClient, { op: "ir", source, path, params, overlays, clip: clipShown() });
 const coreTracks = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "tracks", source, path, params, overlays, samples: 24 });
 const coreOutline = (source) =>
   callWorker(compileClient, { op: "outline", source });
 const coreInstanceRecords = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "instance_records", source, path, params, overlays });
-const coreReview = (source, path, params, overlays, tier) =>
-  callWorker(reviewClient, { op: "review", source, path, params, overlays, tier });
-const coreReviewOptions = (source, path, params, overlays, tier) =>
-  callWorker(reviewClient, { op: "review_options", source, path, params, overlays, tier });
+const coreReview = (source, path, params, overlays, tier, onRows) =>
+  callWorker(reviewClient, { op: "review", source, path, params, overlays, tier }, undefined, onRows);
+const coreReviewOption = (source, path, params, overlays, tier, at) =>
+  callWorker(reviewClient, { op: "review_options", source, path, params, overlays, tier, at });
 const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>
   callWorker(compileClient, { op: "rewrite", source, rewriteOp, body });
-const coreEdit = (source, editOp, body, path, overlays) =>
-  callWorker(compileClient, { op: "edit", source, editOp, body, path, overlays });
 const coreSynthesize = (source, path, part, point, normal, shape, params, overlays) =>
   callWorker(compileClient, { op: "synthesize", source, path, part, point, normal, shape, params, overlays });
 
-function rewriteViaCore(op, body) {
-  const paths = new Set();
-  const visit = (value) => {
-    if (!value || typeof value !== "object") return;
-    if (typeof value.path === "string") paths.add(value.path);
-    for (const child of Object.values(value)) visit(child);
-  };
-  for (const key of ["source_ref", "refs", "normal_refs", "up_refs", "start_refs", "end_refs"]) visit(body?.[key]);
-  if (paths.size > 1) return Promise.reject(new Error("rewrite refs must target one source file"));
-  const path = [...paths][0] || body?.path || curPath;
-  const source = path === body?.path ? body.source : body?.overlays?.[path];
-  if (typeof source !== "string") return Promise.reject(new Error(`rewrite source unavailable: ${path}`));
-  const { path: _path, source: _source, overlays: _overlays, ...request } = body || {};
-  return coreRewrite(source, op, request).then((reply) => {
-    if (!reply.ok) throw new Error(reply.error || "rewrite failed");
-    return { ...reply.value, path };
-  });
+// The edits of the text on screen (`core-edit.js`).
+async function askCore({ path, message }, what) {
+  const reply = await callWorker(compileClient, message);
+  if (!reply.ok) throw new Error(reply.error || `${what} failed`);
+  return { ...reply.value, path };
 }
-
-function editViaCore(body) {
-  const path = body?.path || curPath;
-  const source = path === body?.path ? body.source : body?.overlays?.[path];
-  if (typeof source !== "string") return Promise.reject(new Error(`edit source unavailable: ${path}`));
-  const { path: _path, source: _source, overlays: _overlays, op, ...request } = body || {};
-  return coreEdit(source, op, request, path, body?.overlays || {}).then((reply) => {
-    if (!reply.ok) throw new Error(reply.error || "edit failed");
-    return { ...reply.value, path };
-  });
-}
+const onScreen = (body) => ({ ...body, path: body?.path || curPath });
+const rewriteViaCore = async (op, body) => askCore(rewriteMessage(op, onScreen(body)), "rewrite");
+const editViaCore = async (body) => askCore(editMessage(onScreen(body)), "edit");
 
 function synthesizeViaCore(body) {
   const path = body?.path || curPath;
@@ -4309,18 +4816,31 @@ const KEYS_KEY = "aitna-ide-export-keys";
 const PREVIEW_KEYS = { preview: true };
 const KEY_MODES = ["per_second", "count"];
 let exportKeys = { per_second: 24 };
-// The TEXTURE SIZE option of an export (the CLI's `--texture-size`), or 0 for the automatic size
-// with the limit of the target. The live view keeps its own size.
-const TEXTURE_SIZE_KEY = "aitna-ide-export-texture-size";
-const TEXTURE_SIZES = [256, 512, 1024, 2048];
-let exportTextureSize = Number(localStorage.getItem(TEXTURE_SIZE_KEY));
-if (!TEXTURE_SIZES.includes(exportTextureSize)) exportTextureSize = 0;
-function setExportTextureSize(size) {
-  exportTextureSize = TEXTURE_SIZES.includes(size) ? size : 0;
-  localStorage.setItem(TEXTURE_SIZE_KEY, String(exportTextureSize));
-  for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
+// The rare options for the textures of an export (`texture-options.js`). A name of a material belongs to
+// one design, so that text is kept for each open design, and not for the next visit.
+const TEXTURE_KEY = "aitna-ide-export-texture-options";
+const textureState = readOptions(localStorage.getItem(TEXTURE_KEY), localStorage.getItem("aitna-ide-export-texture-size"));
+const ownSizes = new Map();
+const ownSizesHere = () => ownSizes.get(scenePath || curPath) || "";
+const exportTextureSizes = () => coreOptions(textureState, ownSizesHere());
+// The options of an export that take one word of the CLI, each with its default first:
+// - `--geometry-detail`: how near the mesh is to the exact curves;
+// - `--texture-detail`: how much of a pattern the textures may lose;
+// - `--merge`: which parts share one mesh.
+// The live view stays at `standard`, and merges nothing.
+const EXPORT_WORDS = {
+  geometry: ["standard", "low", "high"],
+  textures: ["standard", "low", "high"],
+  merge: ["parts", "all", "none"],
+};
+const exportWords = {};
+function setExportWord(option, word) {
+  const words = EXPORT_WORDS[option];
+  exportWords[option] = words.includes(word) ? word : words[0];
+  localStorage.setItem(`aitna-ide-export-${option}`, exportWords[option]);
+  for (const id of [`${option}-select`, `mobile-${option}-select`]) {
     const select = $(id);
-    if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
+    if (select) select.value = exportWords[option];
   }
 }
 try {
@@ -4424,6 +4944,7 @@ async function setLintTier(tier) {
   // Reviews from a weaker tier must not remain on screen under a stronger
   // selector. The next build replaces them with findings from the chosen rung.
   takeBuildReview(null);
+  unreviewed = true;
   if (!asset || !(scenePath || curPath)) return;
   await rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
 }
@@ -4449,7 +4970,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.3.0", realizeArity: 8 };
+const WASM_EXPECT = { version: "0.4.0", realizeArity: 11 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4464,7 +4985,7 @@ async function loadCore() {
   if (!r.ok) {
     pill("pill-build", "wasm bundle failed to load", "err");
     console.error("aitna wasm: the bundle did not load —", r.error,
-      "\nBuild it first: rust/aitna-wasm/build-wasm.sh, THEN npm run build.");
+      "\nBuild it: cd ide && npm run build.");
     return;
   }
   const { version, realize_arity: arity } = r.value;
@@ -4479,8 +5000,8 @@ async function loadCore() {
     const msg = `stale wasm bundle: version ${version} / realize arity ${arity}, `
       + `expected ${WASM_EXPECT.version} / ${WASM_EXPECT.realizeArity}`;
     pill("pill-build", "stale wasm bundle", "err");
-    console.error(`aitna wasm: ${msg}\nRebuild: rust/aitna-wasm/build-wasm.sh, `
-      + "THEN npm run build. src/wasm is generated and gitignored.");
+    console.error(`aitna wasm: ${msg}\nRebuild: cd ide && npm run build. `
+      + "src/wasm is generated and gitignored.");
   }
   // The first compile could not run before the worker existed; run it now.
   if (curPath) recompile();
@@ -4499,20 +5020,31 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient, size } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, sizes, geometry, textures, merge } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys, size,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, sizes, geometry, textures, merge,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
-// The build that an EXPORT writes: the key and texture options of the visitor, on a worker of its
-// own. The staged preview shows this file too.
+// The build that an EXPORT writes: the key, texture, detail and merge options of the visitor, on a worker
+// of its own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
-  wasmRealize(source, path, overlays, target, { keys, client: exportClient, size: exportTextureSize });
+  wasmRealize(source, path, overlays, target,
+    { keys, client: exportClient, sizes: exportTextureSizes(), ...exportWords,
+      ...(textureState.size && { textures: "standard" }) });
+
+// The file of the pieces of each `break`. `buf` is empty when nothing breaks. The viewport has a
+// worker of its own, because an edit stops the work that nobody asked for yet.
+const PIECES_VIEW_PX = 1024;
+const piecesClient = makeWorkerClient("pieces", EXPORT_TIMEOUT_MS);
+function corePieces(source, path, overlays, sizes, { target = exportTarget, client = exportClient } = {}) {
+  if (!client.worker) spawnClient(client);
+  return callWorker(client, { op: "pieces", source, path, params: paramVals, overlays, target, sizes });
+}
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
 // untextured preview, or the full GLB when nothing needs a raster),
@@ -4637,6 +5169,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       const shown = await rebuildThree({ pipe, background, session, hash, loadMotion,
         source, path: corePath(want), overlays, isCurrent: requestIsCurrent });
       if (shown.done && !background) {
+        if (asset?.channels?.length) await noteMotion(shown.session, requestIsCurrent);
         runCoreReview(source, corePath(want), paramVals, overlays, requestedLintTier);
       }
       if (!shown.instead) return;
@@ -4784,6 +5317,7 @@ function placedGeometry(mesh, buffers) {
 // this one, and `{ instead: reason }` when the GLB viewport must show this build: the
 // bundle has no snapshot, or the scene has something that this viewport cannot show.
 const directScene = new DirectScene();
+const glow = new ChangedParts(scene);
 // False when the driver of this browser refused a pattern shader. Each pattern then
 // bakes, as in the GLB viewport, until the page loads again.
 let patternShaders = true;
@@ -4823,11 +5357,16 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
     const mine = isCurrent;
     isCurrent = () => session === buildGen && mine();
     const opened = await sessionCall({ op: "session_open", gen: session, source, path,
-      params: { ...paramVals }, overlays });
+      params: { ...paramVals }, overlays, background });
     if (opened.stale || !isCurrent()) return stale();
     if (!opened.ok) return { instead: opened.error || "the build session did not open" };
   }
-  const stages = background ? ["full"] : ["rest", "preview", "full"];
+  // An instant slider shows the new picture already, so no stage with less of it.
+  const params = { ...paramVals };
+  // The picture of a live build holds the pose of its clocks. It is up to date, so it stays
+  // until the new model AND its motion are complete.
+  const live = !!tracks?.live;
+  const stages = background || instant.shown || ahead.shown ? ["full"] : ["rest", "preview", "full"];
   for (let at = 0; at < stages.length; at++) {
     const stage = stages[at];
     if (stage === "full" && !background && !(await waitForIdle(isCurrent))) return stale();
@@ -4836,20 +5375,29 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
       () => sessionRealizeThree(session, stage, directScene.known()));
     if (r.stale || !isCurrent()) return stale();
     if (r.failed) return { instead: r.reason };
-    const swapped = await showThreeModel(r.three, r.review,
-      { pipe, background, hash, final: r.final, sfx, isCurrent });
+    let swapped = false;
+    const show = async () => {
+      swapped = await showThreeModel(r.three, r.review,
+        { pipe, background, hash, final: r.final, sfx, isCurrent });
+      return swapped === true;
+    };
+    const together = live && at === 0 && !!loadMotion;
+    await (together ? loadMotion(show) : show());
+    if (swapped === true) { instant.built(params); ahead.shown = false; }
     if (swapped === "no-shaders") {
+      // the shader of a decal has no bake here
+      if (!patternShaders) return { instead: "this browser refuses the shader of a decal" };
       patternShaders = false;
       at -= 1;            // the same stage again, with a bake for each pattern
       continue;
     }
     if (!swapped) return stale();
-    if (stage === (background ? "full" : "rest") && loadMotion) await loadMotion();
+    if (at === 0 && loadMotion && !together) await loadMotion();
     if (!isCurrent()) return stale();
     // a preview raster is never final
-    if (r.final && stage !== "preview") return { done: true };
+    if (r.final && stage !== "preview") break;
   }
-  return { done: true };
+  return { done: true, session };
 }
 
 // Build the scene of a snapshot, compile its new shaders, then swap it in. The
@@ -4865,17 +5413,7 @@ async function showThreeModel(three, review, { pipe, background, hash, final, sf
     return isCurrent() ? "no-shaders" : false;
   }
   const compiled = performance.now();
-  const old = modelRoot;
-  modelRoot = built.root;
-  partMeshes.clear();
-  for (const [name, meshes] of built.partMeshes) partMeshes.set(name, meshes);
-  scene.remove(old);
-  scene.add(modelRoot);
-  // the scene of the direct viewport releases its own resources, here in `commit`
-  if (!old.userData?.directThree) disposeGroup(old);
-  directScene.commit(built);
-  renderedGeoHash = hash;
-  renderedFinal = final;
+  putOnScreen(built, { hash, final });
   if (pipe) {
     pipe.calls[`three_build${sfx}`] = made - start;
     pipe.calls[`three_compile${sfx}`] = compiled - made;
@@ -4893,9 +5431,97 @@ async function showThreeModel(three, review, { pipe, background, hash, final, sf
   setRenderState({ preview: !final });
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts`);
   takeBuildReview(review, { background });
-  if (!fitted) { fitCamera(); fitted = true; }
-  modelSphere = sphereOf(modelRoot);
+  if (!fitted) { frameCamera(); fitted = true; }
   return true;
+}
+
+// Swap a scene that `DirectScene.build` made in, between two frames.
+function putOnScreen(built, { hash, final }) {
+  const old = modelRoot;
+  const before = moved && old.userData?.directThree ? shapesOf(partMeshes) : null;
+  modelRoot = built.root;
+  partMeshes.clear();
+  for (const [name, meshes] of built.partMeshes) partMeshes.set(name, meshes);
+  scene.remove(old);
+  scene.add(modelRoot);
+  // the scene of the direct viewport releases its own resources, here in `commit`
+  if (!old.userData?.directThree) disposeGroup(old);
+  directScene.commit(built);
+  renderedGeoHash = hash;
+  renderedFinal = final;
+  modelSphere = sphereOf(modelRoot);
+  const names = before ? changedParts(before, partMeshes) : [];
+  if (names.length) {
+    moved.count = names.length;
+    glow.show(names, partMeshes);
+  } else if (glow.on) {
+    glow.follow(partMeshes);
+  }
+  if (final && !glow.on) moved = null;
+}
+
+// ---- the live build (`live-build.js`) ------------------------------------------
+const liveBuild = new LiveBuild({ build: buildLive, drop: () => { buildGen++; } });
+
+// Only the direct viewport takes a build part by part.
+const canBuildLive = () => viewportRenderer === "three" && directThreeCapability === true
+  && sessionSupported && !!buildClient.worker && !!modelRoot.userData?.directThree
+  && !stagedOn && !looking && compileTimer == null && !scrubbing();
+
+// Build the values of now and show them. The controls stay as they are, because a new slider
+// would leave the hand that drags the old one. The checker, the review, the outline and the
+// textures wait for the build at the release.
+//
+// The tables of the motion can cost more than the model. So the build takes the value that
+// each clock has now, as it takes a param, and the pose of the picture is exact too. The
+// clocks then run in steps of one build. `tracks.live` holds the pose.
+async function buildLive() {
+  const pipe = { ...beginPipelineRecord(scenePath || curPath, true), live: true };
+  const gen = pipe.gen = ++buildGen;
+  const root = scenePath || curPath, doc = docGen;
+  const isCurrent = () => gen === buildGen && doc === docGen && root === (scenePath || curPath)
+    && canBuildLive();
+  const clocks = [...channels.values()].filter((st) => !st.direct).map((st) => [st, st.phase]);
+  const params = { ...paramVals,
+    ...Object.fromEntries(clocks.map(([st, phase]) => [st.name, sweepValue(st.meta, phase)])) };
+  pipe.params = params;
+  setRenderState({ stale: true });
+  let built = null;
+  try {
+    const source = getSourceForPath(root);
+    const opened = await timedCall(pipe, "ir", () => sessionCall({ op: "session_open", gen, source,
+      path: corePath(root), params, overlays: getOverlays() }));
+    // A value that the model refuses keeps the picture. The build at the release says why.
+    if (!opened.ok || !isCurrent()) return;
+    const next = opened.value.asset;
+    const r = await timedCall(pipe, "realize_three",
+      () => sessionRealizeThree(gen, "rest", directScene.known()));
+    if (r.failed || !isCurrent()) return;
+    built = await directScene.build(r.three, { keepRasters: true });
+    if (built.fresh && !(await compileScene(built.root))) return;
+    if (!isCurrent()) return;
+    asset = next;
+    assetSource = source;
+    const driven = new Set(Object.values(next.drivers || {}).flat());
+    tracks = { live: { clocks, dofs: Object.fromEntries(next.joints
+      .filter((j) => driven.has(j.id)).map((j) => [j.id, j.rest])) } };
+    setMotionPending(false);
+    geoHash = opened.value.geo_hash;
+    takeJoints();
+    // no hash: the build at the release must show its own model, also at the same value
+    putOnScreen(built, { hash: null, final: false });
+    built = null;
+    instant.built(params);
+    if (pipelineFrame) closePipelineRecord(pipelineFrame, "superseded");
+    pipelineFrame = pipe;
+    pipe.build_done = true;
+  } catch (error) {
+    console.warn("live build:", error);
+  } finally {
+    if (built) directScene.abandon(built);
+    sessionCall({ op: "session_close", gen });
+    if (pipelineFrame !== pipe) closePipelineRecord(pipe, isCurrent() ? "no-build" : "stale");
+  }
 }
 
 // Load one GLB and swap it into the viewport. `final` is false for a preview
@@ -4998,7 +5624,7 @@ async function showModel(buf, review, { pipe, background, hash, final, stage, as
   setRenderState({ preview: !final });
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
   takeBuildReview(review, { background });
-  if (!fitted) { fitCamera(); fitted = true; }
+  if (!fitted) { frameCamera(); fitted = true; }
   modelSphere = sphereOf(modelRoot);
 }
 
@@ -5043,7 +5669,58 @@ function followClipPlanes(cam, target, sphere) {
   cam.updateProjectionMatrix();
 }
 
+// The corners of the box of each part: they follow the silhouette closer than the box of the model.
+function modelCorners() {
+  const points = [];
+  modelRoot.updateMatrixWorld(true);
+  modelRoot.traverse((o) => {
+    if (!o.isMesh) return;
+    const thing = o.isInstancedMesh ? o : o.geometry;
+    if (!thing.boundingBox) thing.computeBoundingBox();
+    const { min, max } = thing.boundingBox;
+    if (min.x > max.x) return;
+    for (let i = 0; i < 8; i++)
+      points.push(new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(o.matrixWorld));
+  });
+  if (points.length <= 20_000) return points;
+  const { min, max } = new THREE.Box3().setFromPoints(points);
+  return Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z));
+}
+const cameraMoved = () => framed.position.distanceTo(camera.position) + framed.target.distanceTo(controls3d.target)
+  > 1e-6 * framed.position.distanceTo(framed.target);
+
+// The first view of a design: the whole model in the part of the viewport that no control covers. The same
+// after a panel opens or closes, until the person moves the camera.
+function frameCamera() {
+  const points = modelCorners();
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!points.length || !w || !h) return;
+  const box = new THREE.Box3().setFromPoints(points);
+  const centre = box.getCenter(new THREE.Vector3()), radius = Math.max(1e-4, box.getSize(new THREE.Vector3()).length() / 2);
+  const axes = axesOf(new THREE.Vector3(0.9, -1.1, 0.65).normalize());
+  const extent = (axis) => { const all = points.map((p) => p.dot(axis)); return Math.max(1e-6, Math.max(...all) - Math.min(...all)); };
+  const area = freeViewport(extent(axes.right) / extent(axes.up));
+  const aw = area.right - area.left, ah = area.bottom - area.top;
+  const fov = 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * ah / h));
+  const { target, distance } = fit(points, centre, radius, axes, aw / ah, fov);
+  controls3d.target.copy(target);
+  camera.position.copy(target).addScaledVector(axes.direction, distance);
+  // The middle of the free part becomes the middle of the picture, and the camera still turns around the model.
+  camera.setViewOffset(w, h, w / 2 - (area.left + area.right) / 2, h / 2 - (area.top + area.bottom) / 2, w, h);
+  framed = { position: camera.position.clone(), target: target.clone() };
+}
+function freeViewport(aspect) {
+  const pane = canvas.getBoundingClientRect();
+  const covers = ["viewport-context", "staged-bar", "look-bar", "controls", "vtoolbar", "viewport-feedback", "explosion-bar", "xray-bar"].map($)
+    .filter((el) => el.checkVisibility() && (el.id !== "viewport-feedback" || el.classList.contains("show")))
+    .map((el) => el.getBoundingClientRect())
+    .map((r) => ({ left: r.left - pane.left, right: r.right - pane.left, top: r.top - pane.top, bottom: r.bottom - pane.top }));
+  return freeArea(pane.width, pane.height, covers, aspect);
+}
+
+// A camera that does not depend on the page around the viewport, for the tools that compare pictures.
 function fitCamera() {
+  camera.clearViewOffset();
   const box = new THREE.Box3().setFromObject(modelRoot);
   if (box.isEmpty()) return;
   const c = box.getCenter(new THREE.Vector3());
@@ -5134,7 +5811,7 @@ function popStagedRendererState() {
 // HDR file, no external texture.
 function buildStagedScene(root) {
   const sc = new THREE.Scene();
-  sc.background = new THREE.Color(0x14171c);
+  sc.background = new THREE.Color(0x14181b);
   const pmrem = new THREE.PMREMGenerator(renderer);
   const pmremTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
   sc.environment = pmremTarget.texture;
@@ -5172,10 +5849,11 @@ function buildStagedScene(root) {
   // shadow reads as contact and not as a hovering blob.
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(radius * 40, radius * 40),
-    new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.95, metalness: 0 }),
+    new THREE.MeshStandardMaterial({ color: 0x2a2f33, roughness: 0.95, metalness: 0 }),
   );
   ground.position.set(center.x, center.y, floorZ - radius * 0.002);
   ground.receiveShadow = true;
+  ground.userData.ground = true;
   sc.add(ground);
 
   root.traverse((o) => {
@@ -5257,7 +5935,7 @@ async function loadStagedGlb(buf) {
 function stagedSilentChannels() {
   const out = [];
   for (const a of staged?.review?.advisories || []) {
-    if (a.code !== "W-ANIM-MATERIAL" && a.code !== "W-ANIM-GEOM") continue;
+    if (!["W-ANIM-MATERIAL", "W-ANIM-GEOM", "E-ANIM-TARGET"].includes(a.code)) continue;
     for (const name of String(a.channel || "").split(",")) {
       const n = name.trim();
       if (n && !out.includes(n)) out.push(n);
@@ -5416,7 +6094,9 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
 // pipeline. Small padlocks freeze the GUI value during exploration; the
 // prominent LOCK IN operation separately writes preview values into source.
 let variantCompileTimer = null;
+let variantBuildHeld = false;                // only the browser tests set it
 let variantCommitting = false;
+let lastPick = null;                         // the param that a hand moved last
 const variantLocksByDesign = new Map();
 function variantLockSet() {
   const key = scenePath || curPath || "";
@@ -5433,33 +6113,47 @@ function toggleVariantLock(name) {
   else locks.add(name);
   renderVariantPane();
 }
-function variantParams(model = asset) {
-  if (!model) return {};
-  // A non-animated param may also drive a joint: it is still authored
-  // variance, and the usual rebuild/pose pipeline evaluates that binding.
-  // Animated params stay with the channel controller, whose tick owns them.
-  const channelNames = new Set(model.channels.map((ch) => ch.name));
-  return Object.fromEntries(Object.entries(model.params || {})
-    .filter(([name]) => !channelNames.has(name)));
-}
+// A non-animated param may also drive a joint: it is still authored
+// variance, and the usual rebuild/pose pipeline evaluates that binding.
+// Animated params stay with the channel controller, whose tick owns them.
+const variantParams = (model = asset) => variantParamsOf(model);
 function scheduleVariantCompile() {
+  instant.change();
+  startVariantCompile();
+  showAhead();
+}
+function startVariantCompile(wait = 300) {
   clearTimeout(variantCompileTimer);
-  variantCompileTimer = setTimeout(() => { variantCompileTimer = null; recompile(); }, 300);
+  variantCompileTimer = setTimeout(() => {
+    variantCompileTimer = null;
+    // A build draws the tab again, and that takes the slider from the pointer. The picture
+    // of an instant slider is up to date and a live build follows the hand, so the full
+    // build waits until the pointer lets go.
+    if (liveBuild.running) startVariantCompile(50);
+    else if (variantBuildHeld || (sliding && (instant.shown || liveBuild.on))) startVariantCompile();
+    else recompile();
+  }, wait);
 }
 function changeVariantParam(name, value) {
   const params = variantParams();
   if (variantCommitting || looking || variantLockSet().has(name)
       || !Object.prototype.hasOwnProperty.call(params, name)) return;
   touch("slider", name);
+  lastPick = name;
   sliding = pointerDown;
-  const sourceDefault = describeVariant(name, params[name]).defaultValue;
+  const { defaultValue: sourceDefault, title } = describeVariant(name, params[name]);
+  moved = { name, title, count: 0 };
   if (value === sourceDefault) delete paramVals[name];
   else paramVals[name] = value;
   // Update the preview warning and LOCK IN state without destroying a
   // slider while the pointer is dragging it. Recompile refreshes the full UI.
   refreshVariantPreviewStatus();
+  shownLoadouts?.show(paramVals);
   sheetPanel?.refresh();
   scheduleVariantCompile();
+  if (!sliding) return;
+  lastTouchAt = performance.now();
+  if (!instant.shown && canBuildLive() && liveBuild.change(name)) picksPause();
 }
 function refreshVariantPreviewStatus() {
   const pending = pendingVariants();
@@ -5643,11 +6337,14 @@ function designsLine(params) {
   return designText(countDesigns(params, source, [...importedSources(source).values()]));
 }
 let variantPaneKey = null;
+let shownLoadouts = null;                    // the row of the loadouts on screen, and the design that it is of
 
 // ---- the params that pick a named thing (`src/picks/`) ----
 const pickNotice = createPickNotice($("shared-banner"));
 const pictureClient = makeWorkerClient("pictures", 60_000);
+const pickCache = new Map();
 const pickPictures = createPickPictures({
+  cache: pickCache,
   snapshot() {
     const params = variantParams();
     if (!hasPicks(params) || !sheetHost.model().ok) return null;
@@ -5688,9 +6385,11 @@ function renderVariantPane() {
   const params = variantParams();
   const overrides = Object.keys(params).map((name) => paramVals[name] ?? null);
   const designs = designsLine(params);
-  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting, designs, !!looking]);
+  const key = JSON.stringify([params, asset?.loadouts, overrides, [...variantLockSet()], variantCommitting, designs, !!looking]);
   if (key === variantPaneKey && container.childElementCount) return;
   variantPaneKey = key;
+  const design = scenePath || curPath, lastLoadout = shownLoadouts?.design === design ? shownLoadouts.last() : null;
+  shownLoadouts = null;
   renderVariants(container, params, paramVals, {
     onChange: changeVariantParam,
     onReset: resetVariantParam,
@@ -5698,13 +6397,13 @@ function renderVariantPane() {
     onRandom: randomizeVariantParam,
     onRandomAll: randomizeAllVariantParams,
     onToggleLock: toggleVariantLock,
+    onLoadout: ({ values }) => applyVariantOverrides(values),
+    onLoadoutShown: (bar) => { shownLoadouts = { ...bar, design }; },
     onLockIn: lockInVariantDefaults,
-    onShowSource: () => {
-      setPaneView("source", true);
-      if (window.matchMedia("(max-width: 700px)").matches) setMobileView("code");
-    },
-  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures,
+    onShowSource: () => setPaneView("source", true),
+  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures, asset, lastLoadout,
     frozen: looking ? "These are the values of another version. Choose “Continue from here” to change them." : "" });
+  markInstant(container, instant.sliders);
 }
 
 const fmtVec = (v) => Array.isArray(v)
@@ -5917,24 +6616,19 @@ function channelRest(name, joint) {
 
 // `rewind` starts each playing channel of a coupled joint at the rest pose again: the
 // table of the old rig is gone, so that pose is on screen.
+// A card with nothing in it does not cover the model.
+function showControls(some) {
+  $("controls").hidden = !some;
+  if (controlsBtn) controlsBtn.disabled = !some;
+}
+let channelHelpOpen = false;    // each build draws the card again, and a channel that plays builds all the time
 function buildControls({ rewind = false } = {}) {
   controlsGen++;
   renderVariantPane();
   const box = $("controls");
-  box.innerHTML = "";
-  if (!asset) { syncCaptureButtons(); return; }
-  const mobileHead = document.createElement("div");
-  mobileHead.className = "controls-mobile-head";
-  mobileHead.innerHTML = "<span>controls</span>";
-  const mobileClose = document.createElement("button");
-  mobileClose.type = "button";
-  mobileClose.textContent = "done";
-  mobileClose.onclick = () => {
-    controlsOpen = false;
-    updateControlsVisibility();
-  };
-  mobileHead.appendChild(mobileClose);
-  box.appendChild(mobileHead);
+  box.replaceChildren();
+  if (!asset) { showControls(false); syncCaptureButtons(); return; }
+  const picked = controlsMedia.matches ? null : selectedTarget;       // a phone shows it in the drawer (`showPart`)
   const chanNames = new Set(asset.channels.map((c) => c.name));
   const directTargets = new Map();          // channel name -> joint id
   for (const j of asset.joints) directTargets.set(j.id, j.id);
@@ -5949,16 +6643,30 @@ function buildControls({ rewind = false } = {}) {
   if (asset.channels.length) {
     const h = document.createElement("h3");
     h.textContent = "channels";
-    box.appendChild(h);
+    const help = document.createElement("button");
+    help.type = "button";
+    help.className = "help-mark";
+    help.textContent = "?";
+    help.title = "how the channels move the model";
+    help.setAttribute("aria-label", help.title);
+    const note = document.createElement("div");
+    note.className = "note";
+    note.textContent = "joint channels animate at display speed. Geometry channels "
+      + "rebuild shapes/materials in the browser at about 8 fps to keep the editor responsive.";
+    const showHelp = () => {
+      note.hidden = !channelHelpOpen;
+      help.setAttribute("aria-expanded", String(channelHelpOpen));
+    };
+    help.onclick = () => { channelHelpOpen = !channelHelpOpen; showHelp(); };
+    showHelp();
+    h.appendChild(help);
+    box.append(h, note);
+    if (asset.clips?.length > 1) box.append(clipRow(asset.clips, asset.channels.find((ch) => ch.clip)?.clip));
   }
   const prev = new Map(channels);
   channels.clear();
   for (const ch of asset.channels) {
-    const meta = {
-      kind: asset.params[ch.name]?.kind,
-      domain: ch.domain || asset.params[ch.name]?.domain || null,
-      mode: ch.mode || "",
-    };
+    const meta = channelMeta(asset, ch);
     const period = ch.period || 1.6;
     const old = prev.get(ch.name);
     const direct = directTargets.get(ch.name) || null;
@@ -5988,7 +6696,7 @@ function buildControls({ rewind = false } = {}) {
   // ---- geometry params -------------------------------------------------
   const geoParams = Object.entries(asset.params)
     .filter(([n]) => !chanNames.has(n));
-  if (selectedTarget?.kind === "mount" && selectedTarget.source_ref) {
+  if (picked?.kind === "mount" && picked.source_ref) {
     const joint = jointById(selectedTarget.joint_id);
     const ref = selectedTarget.source_ref;
     const h = document.createElement("h3");
@@ -6009,7 +6717,7 @@ function buildControls({ rewind = false } = {}) {
     note.textContent = EDIT_HINT;
     box.appendChild(note);
   }
-  if (selectedTarget?.kind === "anchor" && selectedTarget.source_ref) {
+  if (picked?.kind === "anchor" && picked.source_ref) {
     const anchor = anchorById(selectedTarget.id);
     const ref = selectedTarget.source_ref;
     const h = document.createElement("h3");
@@ -6027,7 +6735,7 @@ function buildControls({ rewind = false } = {}) {
     note.textContent = EDIT_HINT;
     box.appendChild(note);
   }
-  if (selectedTarget?.kind === "part" && selectedTarget.source_ref) {
+  if (picked?.kind === "part" && picked.source_ref) {
     const part = partById(selectedTarget.id);
     const ref = selectedTarget.source_ref;
     const h = document.createElement("h3");
@@ -6058,15 +6766,13 @@ function buildControls({ rewind = false } = {}) {
     box.appendChild(instBox);
     renderInstanceInspector(instBox, selectedTarget.id, controlsGen);
   }
-  if (geoParams.length) {
+  if (geoParams.length && !controlsMedia.matches) {
     const row = document.createElement("div");
     row.className = "ctl-row";
     const button = document.createElement("button");
     button.textContent = `Variants (${geoParams.length})`;
     button.title = "Edit typed, declared geometry parameters in the left drawer";
     button.onclick = () => {
-      // A hidden editor pane cannot show the tab in mobile model-only mode.
-      if (controlsMedia.matches && layout.mobileView === "model") setMobileView("split");
       setPaneView("variants", true);
     };
     row.appendChild(button);
@@ -6163,22 +6869,15 @@ function buildControls({ rewind = false } = {}) {
     box.appendChild(det);
   }
 
-  const note = document.createElement("div");
-  note.className = "note";
-  note.textContent = "joint channels animate at display speed. Geometry channels "
-    + "rebuild shapes/materials in the browser at about 8 fps to keep the IDE responsive.";
-  box.appendChild(note);
+  showControls(box.childElementCount > 1);
   syncCaptureButtons();
 }
 
 // The GIF capture button only makes sense with at least one animation
 // channel to cycle through (parity audit gap 3).
 function syncCaptureButtons() {
-  const disabled = channels.size === 0;
-  for (const id of ["capture-gif-btn", "mobile-capture-gif-btn"]) {
-    const btn = $(id);
-    if (btn) btn.disabled = disabled;
-  }
+  const off = { "capture-gif-btn": !channels.size, "film-motion-btn": !channels.size, "film-cut-btn": !xray?.on };
+  for (const [id, disabled] of Object.entries(off)) for (const btn of [$(id), $(`mobile-${id}`)]) btn.disabled = disabled;
 }
 
 // ------------------------------------------------------------ pose loop ----
@@ -6200,6 +6899,8 @@ function isGeometryChannel(st) {
 }
 
 function awaitsMotion(st) {
+  // after a drag the clocks stand at the last picture, until the model has its motion again
+  if (tracks?.live && !st.direct) return !liveBuild.on;
   return (motion.pending || motion.held) && !st.direct && !tracks?.channels?.[st.name]
     && !tracks?.parts?.[st.name] && !tracks?.rebuild?.includes(st.name);
 }
@@ -6209,8 +6910,13 @@ function queueGeometryChannel(st, value, immediate = false) {
   // The staged preview shows exported bytes and takes its motion from the
   // exported clip. Rebuilding the hidden work mesh behind it costs a worker
   // round trip per tick and changes nothing the visitor can see.
-  if (stagedOn) return;
+  if (stagedOn || tracks?.live) return;
+  // A clock that stands still asks for one build, not for one in each interval.
+  // (`paramVals` holds the value that the last request asked for.)
+  if (paramVals[st.name] === value && !immediate) return;
   paramVals[st.name] = value;
+  // A channel that moves the numbers of a material alone needs no build either.
+  if (instant.follows(st.name)) { instant.change(); return; }
   geometryChannelPending = true;
   if (geometryChannelBuilding) return;
   const wait = immediate ? 0 : Math.max(0,
@@ -6232,8 +6938,9 @@ async function flushGeometryChannel() {
   }
   // A foreground recompile (an edit) runs first. A background rebuild takes
   // a newer build generation, so it would cancel that edit's build; it waits
-  // instead. The edit cancels a background rebuild, never the reverse.
-  if (building || foregroundBuilds > 0) {
+  // instead. The edit cancels a background rebuild, never the reverse. A live build
+  // takes the value of the channel with it.
+  if (building || foregroundBuilds > 0 || instant.searching || liveBuild.on) {
     geometryChannelTimer = setTimeout(flushGeometryChannel, GEOMETRY_CHANNEL_INTERVAL_MS);
     return;
   }
@@ -6253,6 +6960,8 @@ async function flushGeometryChannel() {
 let last = performance.now();
 function tick(now) {
   requestAnimationFrame(tick);
+  // The versions side by side cover the viewport, so it stands still and leaves them the graphics processor.
+  if (compareView?.isOpen() && !pipelineFrame) { last = now; return; }
   if (pipelineFrame && !stagedOn) markPipeline(pipelineFrame, "frame_tick_start");
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -6270,20 +6979,24 @@ function tick(now) {
   followClipPlanes(camera, controls3d.target, modelSphere);
 
   if (asset) {
-    const dofs = {};
+    if (instant.frame()) explosion.recolour(instant.painted);
+    if (tracks?.live && !liveBuild.on && !tracks.live.held) {
+      // The drag is over: each clock goes back to the moment of the picture.
+      tracks.live.held = true;
+      for (const [{ name }, phase] of tracks.live.clocks) {
+        const st = channels.get(name);
+        if (st) st.phase = phase;
+      }
+    }
     for (const st of channels.values()) {
       if (st.playing && !awaitsMotion(st)) {
         st.phase = (st.phase + dt / st.period) % 1;
         st.input.value = st.phase;
         st.val.textContent = (st.phase * 100).toFixed(0) + "%";
       }
-      const v = sweepValue(st.meta, st.phase);
-      if (st.direct) dofs[st.direct] = v;
-      const table = tracks?.channels?.[st.name];
-      if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
-      queueGeometryChannel(st, v);
+      queueGeometryChannel(st, sweepValue(st.meta, st.phase));
     }
-    Object.assign(dofs, dofOverrides);
+    const dofs = dofsAt((st) => st.phase);
     const pw = placedParts(dofs, (st) => st.phase);
     window.__ide = { asset, owner, tracks, dofs, pw, partMeshes };
     if (selectedTarget?.kind === "part") {
@@ -6343,8 +7056,8 @@ function tick(now) {
         handle.group.quaternion.identity();
       }
       const selected = selectedTarget?.kind === "anchor" && selectedTarget.id === anchorId;
-      handle.sphere.material.color.setHex(selected ? 0xffc857 : 0x66aaff);
-      handle.line?.material.color.setHex(selected ? 0xffc857 : 0x66aaff);
+      handle.sphere.material.color.setHex(selected ? 0xff5a14 : 0xe4eaed);
+      handle.line?.material.color.setHex(selected ? 0xff5a14 : 0xe4eaed);
     }
     for (const [jointId, handle] of mountHandles) {
       const joint = jointById(jointId);
@@ -6365,8 +7078,8 @@ function tick(now) {
         handle.group.quaternion.identity();
       }
       const selected = selectedTarget?.kind === "mount" && selectedTarget.joint_id === jointId;
-      handle.sphere.material.color.setHex(selected ? 0xffc857 : 0x57d18c);
-      handle.line?.material.color.setHex(selected ? 0xffc857 : 0x57d18c);
+      handle.sphere.material.color.setHex(selected ? 0xff5a14 : 0x57d18c);
+      handle.line?.material.color.setHex(selected ? 0xff5a14 : 0x57d18c);
     }
     for (const [name, meshes] of partMeshes) {
       const m = pw.get(name);
@@ -6400,6 +7113,7 @@ function tick(now) {
         else mesh.matrix.identity();
       }
     }
+    explosion.frame((name) => pw.get(name), (name) => partMeshes.get(name) || []);
     // face-paint highlight: track the part's pose + a smooth opacity pulse
     // (anti-flicker: a slow sine, never a sub-pixel strobe)
     if (paintRoot.children.length) {
@@ -6414,7 +7128,8 @@ function tick(now) {
     }
     // selection outline: bbox of the selected part's posed meshes (amber,
     // drawn on top); anchors/mounts already recolour their handles
-    if (selectedTarget?.kind === "part") {
+    stepFocus();
+    if (selectedTarget?.kind === "part" && !focusOn) {
       const meshes = partMeshes.get(flat(selectedTarget.id)) || [];
       selBox.makeEmpty();
       const tmp = new THREE.Box3();
@@ -6432,6 +7147,10 @@ function tick(now) {
   }
   gizmoHelper.visible = transform.enabled && gizmoAnchor.visible;
   updateHoverAnnotation();
+  if (glow.on && !glow.step(dt)) {
+    if (!renderState.stale) moved = null;
+    setRenderState(renderState);
+  }
   if (pipelineFrame) markPipeline(pipelineFrame, "render_start");
   renderer.render(scene, camera);
   if (pipelineFrame) {
@@ -6465,30 +7184,31 @@ const DOCS_TAB_ORDER = ["opsem", "grammar", "ir", "rewrites"];
 const DOCS_DOC_KEY = "aitna-ide-docs-doc";
 let docsTabDoc = DOCS_TAB_ORDER.includes(localStorage.getItem(DOCS_DOC_KEY))
   ? localStorage.getItem(DOCS_DOC_KEY) : "opsem";
-const SVG = (p) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const SIDE_TAB_META = {
-  cheatsheet: { label: "Cheat sheet", icon: SVG('<path d="M2.5 4h.01M2.5 8h.01M2.5 12h.01M5.5 4h8M5.5 8h8M5.5 12h8"/>') },
-  docs:       { label: "Docs",        icon: SVG('<path d="M4 1.5h5l3 3V14a.5.5 0 0 1-.5.5h-7A.5.5 0 0 1 4 14z"/><path d="M9 1.5V5h3.5"/>') },
-  chat:       { label: "Chat",        icon: SVG('<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>') },
+  cheatsheet: { label: "Cheat sheet", icon: SVG(html`<path d="M2.5 4h.01M2.5 8h.01M2.5 12h.01M5.5 4h8M5.5 8h8M5.5 12h8"/>`) },
+  docs:       { label: "Docs",        icon: SVG(html`<path d="M4 1.5h5l3 3V14a.5.5 0 0 1-.5.5h-7A.5.5 0 0 1 4 14z"/><path d="M9 1.5V5h3.5"/>`) },
+  chat:       { label: "Chat",        icon: SVG(html`<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>`) },
 };
 const EDITOR_TAB_META = {
   source: {
     label: "Source",
-    icon: SVG('<path d="M5.5 3 1.5 8l4 5M10.5 3l4 5-4 5M9 1.5 7 14.5"/>'),
+    icon: SVG(html`<path d="M5.5 3 1.5 8l4 5M10.5 3l4 5-4 5M9 1.5 7 14.5"/>`),
   },
   tree: {
     label: "Structure",
-    icon: SVG('<circle cx="4" cy="3" r="1.5"/><circle cx="11.5" cy="7.5" r="1.5"/><circle cx="4" cy="13" r="1.5"/><path d="M4 4.5v7M5.5 7.5H10"/>'),
+    icon: SVG(html`<circle cx="4" cy="3" r="1.5"/><circle cx="11.5" cy="7.5" r="1.5"/><circle cx="4" cy="13" r="1.5"/><path d="M4 4.5v7M5.5 7.5H10"/>`),
   },
   history: {
     label: "History",
-    icon: SVG('<path d="M2.4 4.6A6.2 6.2 0 1 1 1.8 8"/><path d="M2.2 1.8v3h3"/><path d="M8 4.6V8l2.4 1.6"/>'),
+    icon: SVG(html`<path d="M2.4 4.6A6.2 6.2 0 1 1 1.8 8"/><path d="M2.2 1.8v3h3"/><path d="M8 4.6V8l2.4 1.6"/>`),
   },
   variants: {
     label: "Variants",
-    icon: SVG('<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="6" cy="4" r="2" fill="currentColor" stroke="none"/><circle cx="11" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/>'),
+    icon: SVG(html`<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="6" cy="4" r="2" fill="currentColor" stroke="none"/><circle cx="11" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/>`),
   },
 };
+EDITOR_TAB_META.agent = { label: "Agent", icon: SIDE_TAB_META.chat.icon };
+EDITOR_TAB_META.motion = { label: "Motion", icon: SVG(html`<circle cx="8" cy="8" r="6.3"/><path d="M6.4 5.2v5.6L11 8z" fill="currentColor" stroke="none"/>`) };
 const SIDE_KEY = "aitna-ide-side";
 const LAST_FILE_KEY = "aitna-ide-last-file";
 const sideState = { open: false, tab: "cheatsheet" };
@@ -6507,27 +7227,26 @@ const docCache = new Map();   // doc name -> Promise<string markdown>
 // `import()` of the doc's chunk, the first time this tab is opened.
 function loadDoc(name, el) {
   if (!docCache.has(name)) docCache.set(name, docText(name));
-  el.innerHTML = '<div class="doc-loading">loading…</div>';
+  setHtml(el, html`<div class="doc-loading">loading…</div>`);
   docCache.get(name).then((text) => {
     if (typeof text !== "string") throw new Error(`unknown document: ${name}`);
-    el.innerHTML = `<div class="md">${marked.parse(text)}</div>`;
+    el.replaceChildren(renderDoc(text));
   }).catch((e) => {
     docCache.delete(name);
-    el.innerHTML = '<div class="doc-error"></div>';
-    el.firstChild.textContent = `failed to load: ${e.message}`;
+    setHtml(el, html`<div class="doc-error">${`failed to load: ${e.message}`}</div>`);
   });
 }
 
 // Build the always-on icon rail (activity bar): one click jumps to any tab.
 function buildSideRail() {
   const rail = $("side-rail");
-  rail.innerHTML = "";
+  rail.replaceChildren();
   for (const t of SIDE_TABS) {
     const b = document.createElement("button");
     b.className = "side-rail-ico";
     b.dataset.tab = t;
     b.dataset.tip = SIDE_TAB_META[t].label;
-    b.innerHTML = SIDE_TAB_META[t].icon;
+    setHtml(b, SIDE_TAB_META[t].icon);
     b.onclick = () => {
       if (sideState.open && sideState.tab === t) { setSideOpen(false); return; }
       setSideTab(t);
@@ -6541,7 +7260,7 @@ function buildEditorRail() {
   for (const tab of Object.keys(EDITOR_TAB_META)) {
     const button = $(`mode-${tab}`);
     if (!button) continue;
-    button.innerHTML = EDITOR_TAB_META[tab].icon;
+    setHtml(button, EDITOR_TAB_META[tab].icon);
     button.dataset.tip = EDITOR_TAB_META[tab].label;
     button.setAttribute("aria-label", EDITOR_TAB_META[tab].label);
   }
@@ -6570,9 +7289,7 @@ function buildDocsSelect() {
   const select = $("side-docs-select");
   if (!select) return;
   if (select.options.length !== DOCS_TAB_ORDER.length) {
-    select.innerHTML = DOCS_TAB_ORDER
-      .map((name) => `<option value="${name}">${DOC_LABEL[name] || name}</option>`)
-      .join("");
+    select.replaceChildren(...DOCS_TAB_ORDER.map((name) => new Option(DOC_LABEL[name] || name, name)));
     select.onchange = () => {
       docsTabDoc = select.value;
       localStorage.setItem(DOCS_DOC_KEY, docsTabDoc);
@@ -6603,15 +7320,18 @@ applySideDom();
 
 // ---- resizable / hideable panes -------------------------------------------
 const LAYOUT_KEY = "aitna-ide-layout";
-const PANES = ["source", "tree", "variants", "history"];
+const PHONE_PANES = ["agent", "motion"];                  // on a desktop they have another place
+const PANES = ["source", "tree", "variants", "history", ...PHONE_PANES];
 const layout = {
-  editorW: 480, sideW: 340, editorHidden: false, editorTab: "source", mobileView: "split",
+  editorW: 480, sideW: 340, editorHidden: false, editorTab: "source", drawer: "closed",
+  drawerOpen: 0.48,         // the part of the height that an open drawer has
 };
 try {
   const s = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null");
   if (s && typeof s === "object") {
     if (s.editorW > 0) layout.editorW = s.editorW;
     if (s.sideW > 0) layout.sideW = s.sideW;
+    if (s.drawerOpen > 0.1 && s.drawerOpen < 1) layout.drawerOpen = s.drawerOpen;
     layout.editorHidden = !!s.editorHidden;
     if (PANES.includes(s.editorTab)) layout.editorTab = s.editorTab;
   }
@@ -6624,25 +7344,103 @@ function applyLayout() {
     (layout.editorHidden ? 32 : Math.max(180, layout.editorW)) + "px");
   L.style.setProperty("--col-side-open", layout.sideW + "px");
   L.classList.toggle("editor-hidden", layout.editorHidden);
-  L.classList.toggle("mobile-model", layout.mobileView === "model");
-  L.classList.toggle("mobile-code", layout.mobileView === "code");
-  for (const tab of PANES) {
-    const button = $(`mode-${tab}`);
-    const active = !layout.editorHidden && layout.editorTab === tab;
-    button?.classList.toggle("on", active);
-    button?.setAttribute("aria-pressed", String(active));
-  }
-  for (const mode of ["model", "split", "code"]) {
-    const button = $(`mobile-view-${mode}`) || (mode === "code" ? $("mobile-code-toggle") : null);
-    button?.classList.toggle("on", layout.mobileView === mode);
-    button?.setAttribute("aria-pressed", String(layout.mobileView === mode));
-  }
+  L.style.setProperty("--drawer-open", `${layout.drawerOpen * 100}%`);
+  L.dataset.drawer = layout.drawer;
+  $("drawer-grip").setAttribute("aria-expanded", String(layout.drawer !== "closed"));
+  markTabs();
 }
 
-function setMobileView(mode) {
-  if (!["model", "split", "code"].includes(mode)) return;
-  layout.mobileView = mode;
+// On a phone the pane of the editor is a drawer under the model. On a desktop it is a column.
+const paneOpen = () => controlsMedia.matches ? layout.drawer !== "closed" : !layout.editorHidden;
+function markTabs() {
+  for (const tab of PANES) {
+    const button = $(`mode-${tab}`);
+    const active = paneOpen() && layout.editorTab === tab;
+    button.classList.toggle("on", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+}
+function setDrawer(state) {
+  if (!DRAWER.includes(state)) return;
+  layout.drawer = state;
   applyLayout();
+}
+dragDrawer($("drawer-grip"), {
+  state: () => layout.drawer,
+  heights: () => {
+    const full = $("layout").clientHeight;
+    return { closed: $("drawer-grip").offsetHeight + $("editor-rail").offsetHeight, half: full * layout.drawerOpen, full, now: $("editor-pane").offsetHeight };
+  },
+  show: (height) => {
+    const style = $("layout").style;
+    if (height == null) style.removeProperty("--drawer"); else style.setProperty("--drawer", `${height}px`);
+  },
+  set: (state, height) => {
+    if (state !== "closed" && layout.editorTab === "source" && layout.drawer === "closed") setPaneView("variants", true);
+    if (state === "half" && height) layout.drawerOpen = height / $("layout").clientHeight;
+    setDrawer(state);
+    persistLayout();
+  },
+});
+
+function showChat() {
+  if (controlsMedia.matches) { setPaneView("agent", true); return; }
+  setSideTab("chat");
+  setSideOpen(true);
+}
+
+// The keyboard of a phone covers the page. The layout ends above it, and while a person writes to
+// the agent, the drawer has the whole height.
+function fitKeyboard() {
+  const seen = window.visualViewport;
+  const covered = controlsMedia.matches && seen.scale === 1 ? Math.max(0, window.innerHeight - seen.height) : 0;
+  $("layout").style.setProperty("--keys", `${Math.round(covered)}px`);
+  if (covered) window.scrollTo(0, 0);
+}
+window.visualViewport?.addEventListener("resize", fitKeyboard);
+const writing = (on) => $("layout").classList.toggle("writing", on);
+$("chat-input").addEventListener("focus", () => writing(true));
+// The focus leaves the text when a finger goes down on a button or on a tab. The drawer must not move
+// under that finger, so it waits for the end of the tap.
+let pressed = false;
+window.addEventListener("pointerdown", () => { pressed = true; }, true);
+for (const event of ["pointerup", "pointercancel"]) window.addEventListener(event, () => { pressed = false; }, true);
+$("side-chat").addEventListener("focusout", () => {
+  const rest = () => {
+    if (pressed) { setTimeout(rest, 50); return; }
+    if (!$("side-chat").contains(document.activeElement)) writing(false);
+  };
+  setTimeout(rest, 50);
+});
+/** A request went out: a phone puts its keyboard away, and a desktop is ready for the next words. */
+function requestSent() {
+  if (!controlsMedia.matches) { $("chat-input").focus(); return; }
+  $("chat-input").blur();
+  writing(false);
+}
+
+const tabOf = {};
+let wasPhone = controlsMedia.matches;
+// The card of what moves is over the model on a desktop, and a tab of the drawer on a phone.
+function placeControls() {
+  const phone = controlsMedia.matches, home = phone ? $("motion-view") : $("view-head");
+  if ($("controls").parentElement !== home) home.append($("controls"));
+  // So is the chat with the agent: the panel at the side, or a tab.
+  const chatHome = phone ? $("agent-view") : $("side-content");
+  if ($("side-chat").parentElement !== chatHome) chatHome.append($("side-chat"));
+  if (phone && sideState.tab === "chat") { setSideTab("cheatsheet"); setSideOpen(false); }
+  // Each of the two layouts opens again at the tab that it had.
+  if (phone !== wasPhone) {
+    tabOf[wasPhone] = layout.editorTab;
+    wasPhone = phone;
+    layout.editorTab = tabOf[phone] ?? layout.editorTab;
+  }
+  if (!phone && PHONE_PANES.includes(layout.editorTab)) layout.editorTab = "variants";
+  if (!phone) { focusOn = null; $("part-view").hidden = true; }
+  setHandlesVisible(!phone);
+  applyEditorTabDom();
+  applyLayout();
+  buildControls();
 }
 
 function initGutterDrag(el, onMove) {
@@ -6772,7 +7570,10 @@ const agentHost = {
   async realizeSummary() {
     await recompile();
     if (!asset) return { ok: false, error: "the design did not compile — run check first" };
-    await coreReviewDone;
+    // The agent does not wait for a long check of the motion: `not_run` names what is left.
+    await Promise.race([coreReviewDone,
+      Promise.all([coreReviewRows, new Promise((go) => setTimeout(go, AGENT_WAIT_MS))])]);
+    const st = coreReviewState, goesOn = "it still runs. Call `realize` again to read it";
     const whole = new THREE.Box3();
     const parts = [];
     for (const [name, meshes] of partMeshes) {
@@ -6799,7 +7600,9 @@ const agentHost = {
       // The rules that gave no answer. The agent must not read them as clean.
       not_run: coreReviewState?.state === "failed"
         ? [{ code: "*", reason: "error", msg: coreReviewState.reason }]
-        : lastReview?.not_run || [],
+        : [...(st?.state === "running" ? stoppedRows(st, goesOn).not_run : lastReview?.not_run || []),
+          ...(st?.options_running ? [{ code: "options", reason: "unfinished",
+            msg: `the review of the other options is not complete: ${goesOn}` }] : [])],
     };
   },
 
@@ -6871,6 +7674,12 @@ const agentHost = {
   },
 
   sampleSheet: (input) => sampleSheet(sheetPanel, sheetHost.model(), input),
+  // The tool of the chat agent alone (`START_IDEAS`).
+  async startIdeas(list) {
+    await startIdeas(panelRequest, list);
+    return { ok: true, started: list.map(({ name }) => name),
+      note: "The agents work now, and the user sees each idea in the chat. End your turn." };
+  },
 
   // The parity screenshot path (Part A gap 3), returned as a base64 image block
   // rather than a download.
@@ -6889,6 +7698,8 @@ const agentHost = {
 // OUTSIDE_REST_MS.
 const OUTSIDE_REST_MS = 8000;
 let panelAsks = false;       // a request of the chat panel is open
+let panelRequest = "";       // its text
+let branches = null;         // the agents that work on branches (`agent/sessions.js`)
 const outsideHost = {
   ...agentHost,
   async saveCheckpoint(name) {
@@ -6923,28 +7734,101 @@ async function prepareRedirect() {
   };
 }
 
+// ---- several ideas for one request (`agent/ideas.js`) ----
+const sameDesign = (handle) => handle === versionsOf || (!!handle.id && handle.id === versionsOf?.id);
+const ideaPictures = new Map();     // place id -> { blob, url }
+const ideas = createIdeas({
+  storage: sessionStorage,
+  start: (group, place) => group.ready.then(async (base) => branches.start({ id: place.id, name: place.name,
+    request: group.request, handle: group.handle, base, tier: lintTier, path: corePath(group.handle.path), locked: group.locked,
+    connection: await agentPanel.connection(briefOf(group, place), { path: displayName(group.handle.path), lintTier, branch: true }) })),
+  stopAgent: (id) => branches.stop(id),
+  changed: () => { ideasView.paint(); compareView?.refresh(); },
+  ended: (group, place) => { if (place.state !== "stopped") { ideasView.tell(place); agentPanel?.ready(); } },
+});
+const ideasView = createIdeasView({ ideas, log: $("chat-log"), float: $("ideas-float"), host: {
+  here: (group) => sameDesign(group.handle),
+  current: () => versionsOf?.current,
+  blocked: agentBlocks,
+  url({ id, tip, picture }) {
+    if (!picture) {                      // after a reload: the picture from the storage
+      if (tip && !ideaPictures.has(id)) {
+        ideaPictures.set(id, { blob: null, url: "" });
+        history.picture(ideas.find(id).group.handle, tip).then((blob) => {
+          if (blob) ideaPictures.set(id, { blob, url: URL.createObjectURL(blob) });
+          ideasView.paint();
+        }).catch(() => {});
+      }
+      return ideaPictures.get(id)?.url;
+    }
+    if (ideaPictures.get(id)?.blob !== picture) {
+      URL.revokeObjectURL(ideaPictures.get(id)?.url);
+      ideaPictures.set(id, { blob: picture, url: URL.createObjectURL(picture) });
+    }
+    return ideaPictures.get(id).url;
+  },
+  look: lookAt, continueFrom, stop: ideas.stop,
+  compare: (group) => compareVersions(...ideas.placesOf(group).map(({ id, tip }) => ({ agent: id, id: tip }))),
+  reveal: () => { showChat(); ideasView.reveal(ideas.groups().at(-1)); },
+} });
+/** Start one agent for each idea of `list` (`{ name, brief }`), from the version on screen. */
+async function startIdeas(request, list) {
+  if (!versionsOf) throw new Error("no design is open");
+  if (ideas.working() + list.length > MOST_IDEAS)
+    throw new Error(`${ideas.working()} ideas are in work, and at most ${MOST_IDEAS} agents work at one time. Wait, or stop some of them`);
+  const handle = versionsOf, seen = looking?.id;
+  const release = history.hold(handle);
+  // The card is there before the work on screen is a version, so the agents wait for `ready`.
+  let go;
+  const group = ideas.open({ handle, request, ideas: list, ready: new Promise((done) => { go = done; }), locked: [...variantLockSet()] });
+  if (!seen) await settleWork();
+  go(seen || handle.current);
+  group.done.then(() => { release(); if (handle !== versionsOf) history.close(handle); });
+}
+function agentBlocks() {
+  return panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : "";
+}
+
 const agentPanel = installAgentPanel({
+  sent: requestSent,
   host: agentHost,
   outsideHost,
   turn: {
     refuse: () => (looking ? LOOKING : ""),
     begin: async (request) => {
       panelAsks = true;
+      panelRequest = request;
+      ideasView.paint();
       historyPanel?.paint();
       await personRests();     // the edits before the request do not belong to it
       recorder.ask({ turn: newId(), request });
     },
     end: async () => {
       panelAsks = false;
-      try { await recorder.handBack(); } finally { historyPanel?.paint(); }
+      try { await recorder.handBack(); } finally { historyPanel?.paint(); ideasView.paint(); }
     },
   },
+  tabs: () => [$("mode-agent"), document.querySelector('#side-rail [data-tab="chat"]')],
+  ideas: { start: startIdeas, spent: () => branches?.spent() ?? 0, working: () => ideas.working(),
+    cleared: () => { ideas.clear(); ideasView.mount(); } },
   prepareRedirect,
-  reveal: () => { setSideTab("chat"); setSideOpen(true); },
+  modal: { install: installModalBehavior, show: showModal, hide: hideModal },
+  reveal: showChat,
+  chats: createChats(browserStore(CHAT_STORE)),
+  failures: createFailures({ storage: (() => { try { return window.localStorage; } catch { return null; } })() }),
+  // A chat opens with its design. A design from a share link, or one that was deleted, is not here.
+  openDesign: async (path) => {
+    if (isShared(path)) return;
+    if (isExample(path) || (await loadFileList()).includes(path)) await openFile(path);
+  },
+  onChats: (any) => { for (const button of document.querySelectorAll("[data-chats]")) button.disabled = !any; },
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
+    place: scenePath,
     lintTier,
     styleLint: styleLintOn,
+    ideas: ideas.groups().filter((group) => sameDesign(group.handle)).slice(-1)
+      .flatMap((group) => ideas.placesOf(group)).map(({ name, state }) => `“${name}” (${state})`).join(", "),
   }),
 });
 
@@ -6952,6 +7836,18 @@ const agentPanel = installAgentPanel({
 // The sheet (`src/sheet/`) builds from a SNAPSHOT of the open design in its own
 // workers. This host is its only door to the live model.
 const SHEET_PANE_FRACTION = 0.6;
+// The workers of everything that is not the live design: the sheet, the pictures of the history, and
+// the agents on branches. The person's own work goes first.
+const EDIT_REST_MS = 300;
+const pool = createPool({
+  size: poolSize(),
+  create: async (onCrash) => coreClient(onCrash, await sharedModule()),
+  busy: () => foregroundBuilds > 0 || compileTimer != null || variantCompileTimer != null || sliding
+    || scrubbing() || performance.now() - lastEditAt < EDIT_REST_MS || !!compareView?.busy(),
+});
+const workerFor = (first) => (onCrash) => pool.lease({ first, onCrash });
+const pictureLook = () => ({ direct: viewportRenderer === "three" && directThreeCapability === true,
+      shaders: patternShaders, timeoutMs: buildClient.timeoutMs * 4 });
 let paneWidthBeforeSheet = null;
 const sheetHost = {
   model() {
@@ -6971,6 +7867,7 @@ const sheetHost = {
       // the cells follow the viewport; `shaders` is false when this driver refused one
       direct: viewportRenderer === "three" && directThreeCapability === true,
       shaders: patternShaders,
+      client: workerFor(true),
       direction: eye.toArray(),            // the sheet looks from the visitor's own side
       // The budget of one cell. The cells share the machine with each other and
       // with the live build, so a cell takes longer than the same live build. The
@@ -7015,15 +7912,21 @@ const historyReady = browserStore().catch((error) => {
       const { params, ...job } = jobOf(await history.state(handle, id));
       return { job: { ...job, target: STAGED_PROFILE }, overrides: params };
     },
-    look: () => ({ direct: viewportRenderer === "three" && directThreeCapability === true,
-      shaders: patternShaders, timeoutMs: buildClient.timeoutMs * 4 }) });
+    client: workerFor(false), look: pictureLook });
+  branches = createSessions({ history, session: { lease: pool.lease, paint: createPainter().paint, look: pictureLook,
+    sheet: (model, job, input, how) => sampleBranch(model, job, input, { ...how, look: pictureLook() }) },
+  drawn: (handle, id, blob) => pictures.take(handle, id, blob),
+  released: (handle) => { if (handle !== versionsOf) history.close(handle); },
+  changed: () => { historyPanel.paint(); ideas.touch(); agentPanel?.sync(); } });
   historyPanel = createHistoryPanel($("history-view"), { history, pictures, host: {
-    view: () => ({ handle: versionsOf, looking: looking?.id || null,
-      blocked: panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : "" }),
+    view: () => ({ handle: versionsOf, looking: looking?.id || null, agents: branches.of(versionsOf),
+      blocked: agentBlocks() }),
     trouble: () => historyTrouble,
+    stopAgent: branches.stop, dismissAgent: branches.dismiss,
     look: lookAt, back: backToWork, continueFrom, bringBack, compare: compareVersions,
     checkpoint: saveCheckpoint, saveFile: saveHistoryFile, toggleWide: () => sheetHost.toggleWide(),
   } });
+  history.on(() => { compareView?.refresh(); ideasView.paint(); });
   if (layout.editorTab === "history") historyPanel.opened();
 });
 
@@ -7036,7 +7939,7 @@ async function whenQuiet() {
 }
 let lastTouchAt = 0;
 let pointerDown = false, sliding = false;    // `sliding`: this pointer drags a slider of the Variants tab
-window.addEventListener("pointerdown", () => { lastTouchAt = performance.now(); pointerDown = true; recorder.hold(true); }, true);
+window.addEventListener("pointerdown", () => { lastTouchAt = performance.now(); pointerDown = true; liveBuild.arm(); recorder.hold(true); }, true);
 for (const type of ["pointerup", "pointercancel", "blur"])
   window.addEventListener(type, (e) => {
     // The press on a slider takes the focus from another element. Only the page itself counts.
@@ -7044,10 +7947,27 @@ for (const type of ["pointerup", "pointercancel", "blur"])
     lastTouchAt = performance.now();
     pointerDown = sliding = false;
     recorder.hold(false);
+    // A browser can send the last value of a slider after the release, so wait for it.
+    if (liveBuild.on) startVariantCompile(50);
+    liveBuild.release();
   }, true);
 // The page can go away: do not wait for the rest of a typing pause.
 document.addEventListener("visibilitychange", () => { if (document.hidden) recorder.flush(); });
-window.addEventListener("pagehide", () => recorder.flush());
+window.addEventListener("pagehide", () => { recorder.flush(); ideas.leave(true); });
+window.addEventListener("pageshow", () => ideas.leave(false));
+
+/**
+ * Start an agent on a branch of its own. It works from the version on screen, and the design of the
+ * person does not change. Answers its record (`agent/sessions.js`), or throws the reason.
+ */
+async function startBranch(request) {
+  if (!versionsOf) throw new Error("no design is open");
+  if (!looking) await settleWork();
+  const handle = versionsOf, base = looking?.id || handle.current;
+  const connection = await agentPanel.connection(request, { path: displayName(handle.path), lintTier, branch: true });
+  return branches.start({ handle, base, request, connection, tier: lintTier, path: corePath(handle.path),
+    locked: [...variantLockSet()] });
+}
 
 /** The design as a state of the history. The value of a playing channel is a pose, no design. */
 function designState(source, overlays, params) {
@@ -7092,7 +8012,18 @@ async function loadVersions(path, source, act) {
   if (versionsOf !== handle) return null;
   touch(act, path);
   historyPanel.paint();
+  restoreIdeas(handle);
   return handle.versions.get(handle.current).params;
+}
+
+// The ideas of this tab before a reload. What an agent made before the reload is a checkpoint, as after a stop.
+function restoreIdeas(handle) {
+  const lineOf = (id) => [...handle.versions.values()].filter((v) => v.turn === id).map((v) => v.id);
+  for (const { id, name } of ideas.restore(handle, (turn) => lineOf(turn).at(-1) ?? null)) {
+    const line = lineOf(id);
+    if (line.length) history.handBack(handle, line, { name, request: ideas.find(id).group.request }).catch(() => {});
+  }
+  ideasView.paint();
 }
 
 // Wait until the work up to now is a version, or a text that has an error.
@@ -7120,6 +8051,7 @@ function putBuffers(buffers, paths) {
 }
 function clearSelection() {
   selectedTarget = null;
+  showPart(null);
   previewDelta = previewQuat = previewScale = null;
   sourcePill(null);
   applyGizmo();
@@ -7255,17 +8187,88 @@ async function saveCheckpoint() {
 }
 
 let compareView = null;
-async function compareVersions(a, b) {
+async function compareVersions(...ids) {
   const { createCompare } = await import("./history/compare.js");
   const handle = versionsOf;
+  const agentAt = (id) => branches.of(versionsOf).find((a) => a.tip === id);
+  // A small edit has the name of its checkpoint too, so an idea keeps its name while a slider changes it.
+  const nameOf = (v) => {
+    const line = isCheckpoint(v) ? [] : lineTo(versionsOf.versions.values(), v.id);
+    const point = line.slice(1).map((id) => versionsOf.versions.get(id)).findLast(isCheckpoint);
+    return point ? `${titleOf(point)} · ${titleOf(v)}` : titleOf(v);
+  };
   compareView ||= createCompare({
-    versions: () => [...versionsOf.versions.values()].reverse()
-      .map((v) => ({ id: v.id, title: `${titleOf(v)}${v.id === versionsOf.current ? " (you are here)" : ""}` })),
-    job: async (id) => jobOf(await history.state(versionsOf, id)),
+    versions: () => [...versionsOf.versions.values()].reverse().map((v) => {
+      const agent = agentAt(v.id), current = v.id === versionsOf.current;
+      return { id: v.id, title: nameOf(v), current, agent: agent?.state === "working" ? agent.id : null,
+        state: current ? "you are here" : agent && agent.state !== "done" ? wordsOf(agent.state, agent)
+          : [whoText(v.by), timeText(v.at)].join(" · ") };
+    }),
+    tipOf: (id) => branches.of(versionsOf).find((a) => a.id === id)?.tip ?? ideas.find(id)?.place.tip ?? null,
+    state: (id) => history.state(versionsOf, id),
+    build: buildState,
+    edit: editVersion,
+    async tracks(state, signal) {
+      const client = await pool.lease({ first: true, signal });
+      try {
+        const reply = await client.call({ op: "tracks", ...jobOf(state), samples: 24 },
+          performance.now() + pictureLook().timeoutMs);
+        return reply.ok ? reply.value : null;
+      } finally { client.stop(); }
+    },
+    pictures(state, model, onChange) {
+      const { params, ...job } = jobOf(state);
+      return createPickPictures({ onChange, build: buildSheet, cache: pickCache, busy: () => compareView.busy(),
+        snapshot: () => ({ ...pictureLook(), client: workerFor(false), params: variantParams(model),
+          imports: importedSources(job.source, job.overlays), job: { ...job, shape: model.shape, target: STAGED_PROFILE } }),
+        async ask(msg) {
+          const client = await pool.lease();
+          try { return await client.call(msg, performance.now() + pictureLook().timeoutMs); } finally { client.stop(); }
+        } });
+    },
+    locked: variantLockSet,
     changes: (x, y) => history.compare(versionsOf, x, y),
+    look: (id) => { if (id === versionsOf.current) backToWork(); else lookAt(id); },
+    continueFrom,
+    blocked: agentBlocks,
+    idea: (id) => ideas.find(id)?.place ?? null,
     modal: { install: installModalBehavior, show: showModal, hide: hideModal },
   });
-  if (handle === versionsOf) compareView.open(a, b);
+  if (!looking) await settleWork();        // the first version on screen is the work as it is now
+  if (handle === versionsOf) compareView.open(...ids);
+}
+/** The live model of a state. A person waits for it, so it goes before the agents. */
+async function buildState(state, { signal, direct = true, known }) {
+  const job = jobOf(state);
+  const look = pictureLook(), until = performance.now() + look.timeoutMs;
+  const client = await pool.lease({ first: true, signal });
+  try {
+    const model = await buildModel((msg) => client.call(msg, until), job, { ...look, known, direct: direct && look.direct });
+    if (!model.ok) return model;
+    const refusal = refuseHeld(variantParams(model.opened.asset), job.params);
+    return refusal ? { ok: false, error: refusal }
+      : { ...model, note: partWarning(model.opened.drops, model.review.advisories) };
+  } finally { client.stop(); }
+}
+/**
+ * A small edit of the person on the line of version `id`, from the versions side by side. The work on
+ * screen goes with it when it stands on that version, and else it stays as it is.
+ */
+async function editVersion(id, state, about) {
+  const handle = versionsOf;
+  const mine = id === handle.current && !panelAsks;
+  const { handle: own, ...live } = liveState();
+  const clean = mine && !looking && sameState(sortedState(live), sortedState(await history.state(handle, id)));
+  const v = await history.record(handle, state, about, { parent: id, move: false });
+  if (!v || !mine || handle !== versionsOf || handle.current !== id) return v;
+  if (!clean) { await continueFrom(v.id); return v; }      // a text with an error stays beside its version
+  await history.go(handle, v.id);
+  paramVals = { ...state.params };
+  touch("open", handle.path);
+  renderVariantPane();
+  sheetPanel?.refresh();
+  recompile();
+  return v;
 }
 
 async function saveHistoryFile() {
@@ -7312,6 +8315,11 @@ $("export-history-btn").onclick = saveHistoryFile;
 sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
+  markedParts: () => focusOn?.ids || [],
+  ideas: { list: () => ideas.groups().map((group) => ({ request: group.request, places: ideas.placesOf(group)
+    .map(({ picture, ...place }) => ({ ...place, picture: !!picture })) })) },
+  branches: { start: async (request) => (await startBranch(request)).id, stop: (id) => branches.stop(id), pool,
+    list: () => branches.of(versionsOf).map(({ handle, picture, done, ...agent }) => ({ ...agent, picture: picture?.size || 0 })) },
   openFile,
   // Show another file in the code pane and keep the scene, as a click on a part of an
   // imported file does.
@@ -7322,6 +8330,15 @@ window.__ideTest = {
   recompile,
   // Fit the camera to the model, `closer` times nearer, with the model shown or not:
   // `tools/viewport-compare.mjs` takes one picture of each.
+  // The rectangle of the model on the screen, and the part of the viewport that is free for it.
+  cameraTest() {
+    camera.updateMatrixWorld();
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    const seen = modelCorners().map((p) => p.project(camera));
+    const x = seen.map((p) => left + (p.x + 1) / 2 * width), y = seen.map((p) => top + (1 - p.y) / 2 * height);
+    return { moved: !framed || cameraMoved(), position: camera.position.toArray(), pane: { left, top, right: left + width, bottom: top + height },
+      model: { left: Math.min(...x), right: Math.max(...x), top: Math.min(...y), bottom: Math.max(...y) } };
+  },
   frameModelTest({ closer = 1, model = true } = {}) {
     fitCamera();
     camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
@@ -7343,6 +8360,7 @@ window.__ideTest = {
     controls3d.enableDamping = false;
     controls3d.update();
     if (view) {
+      camera.clearViewOffset();
       controls3d.target.set(...view.target);
       camera.position.set(...view.pos);
     } else {
@@ -7399,8 +8417,11 @@ window.__ideTest = {
   },
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
-  // True while a build (a foreground one or a geometry-channel one) runs.
-  isBuilding: () => building || geometryChannelBuilding,
+  // True from an edit to the last frame of its build: while the recompile waits on its timer,
+  // compiles, or realizes. A geometry-channel build counts too, and so does a live drag: the
+  // full build of its last value is still to come.
+  isBuilding: () => building || geometryChannelBuilding || foregroundBuilds > 0 || liveBuild.on
+    || compileTimer != null || variantCompileTimer != null,
   // Ruling P3's render state (`setRenderState`) and whether the viewport
   // shows the full-quality mesh.
   renderState: () => ({ ...renderState, renderedFinal, buildGen }),
@@ -7458,6 +8479,17 @@ window.__ideTest = {
   // headless smoke can assert against them directly.
   // `{ bytes: true }` adds the bytes themselves, as an array of numbers.
   // `{ keys }` replaces the key option of the visitor.
+  // The pieces of a `break` on screen (`shared/explosion.js`).
+  explosionTest: () => explosion.state(),
+  // The cut through the model (`xray.js`).
+  openXray,
+  // The place on the page of a point in the scene.
+  screenOf(point) {
+    const p = new THREE.Vector3(...point).project(camera), r = canvas.getBoundingClientRect();
+    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
+  },
+  // Pose one joint, as its slider does.
+  setDof(id, value) { dofOverrides[id] = value; },
   async exportGlbBytesTest({ bytes = false, allowPartial = false, keys = exportKeys } = {}) {
     if (!curPath) return { ok: false, reason: "no design open" };
     if (building) return { ok: false, reason: "a build is already running — wait for it to finish" };
@@ -7510,6 +8542,18 @@ window.__ideTest = {
   },
   // Drive one joint DOF, exactly as its slider does.
   setDof(id, value) { dofOverrides[id] = value; return true; },
+  // The rebuild that a playing geometry channel starts. The build of an edit that waits starts
+  // after it, also on a slow machine, where the wait of 400 ms ends during the rebuild.
+  async rebuildChannelTest() {
+    const waits = compileTimer != null;
+    clearTimeout(compileTimer);
+    // A rebuild that the channel has in its queue would overtake this one.
+    clearTimeout(geometryChannelTimer);
+    geometryChannelTimer = null;
+    geometryChannelPending = false;
+    await recompile({ background: true });
+    if (waits) scheduleCompile();
+  },
   // Set one geometry slider and rebuild, as the slider does after its
   // debounce. The rebuild runs before the call returns.
   async setParamTest(name, value) {
@@ -7517,6 +8561,32 @@ window.__ideTest = {
     paramVals[name] = value;
     await recompile();
     return true;
+  },
+  // The instant sliders (`instant.js`), and whether the screen is ahead of the build.
+  aheadTest: () => ({ shown: ahead.shown, glowing: glow.on, bytes: ahead.bytes, count: ahead.count,
+    ready: (values) => !!ahead.find(aheadProgram(), asset, { ...paramVals, ...values }, directScene.known()) }),
+  instantTest: () => ({ sliders: [...instant.sliders], shown: instant.shown,
+    searching: !!instant.searching }),
+  // While it is held, a slider starts no build, so a test can read the picture before the
+  // build on a machine of any speed.
+  holdVariantBuildTest(on) { variantBuildHeld = on; },
+  changeVariantTest: changeVariantParam,
+  // Does a drag build live (`live-build.js`), and does one of its builds run?
+  liveTest: () => ({ on: liveBuild.on, running: !!liveBuild.running, posed: !!tracks?.live,
+    builds: liveHistory, camera: camera.matrixWorld.toArray() }),
+  // Forget the link, so the next value waits for its build.
+  forgetInstantTest: () => instant.take(null),
+  // Each number of the materials on screen, and the values of the shaders.
+  materialsTest() {
+    const out = {};
+    modelRoot.traverse((o) => {
+      for (const m of o.isMesh ? [o.material].flat() : []) {
+        out[m.name] = [m.color?.toArray(), m.metalness, m.roughness, m.opacity,
+          m.emissive?.toArray(), m.emissiveIntensity, m.ior, m.transmission,
+          ...Object.values(rowsOf(m)).map((rows) => rows?.map((v) => v.toArray()))];
+      }
+    });
+    return out;
   },
   // The tracks table of the last build (`/api/tracks`).
   tracksTest: () => tracks,
@@ -7546,6 +8616,9 @@ window.__ideTest = {
     if (!blob) return { ok: false, reason: "canvas produced no image" };
     return { ok: true, byteLength: blob.size, mime: blob.type };
   },
+  // The picture and the film of the export menu, as a Blob.
+  pictureTest: (options) => screenshotBlob(captureView(), options),
+  filmTest: (kind, options) => filmBlob(kind, captureView(), options),
   async captureGifBytesTest() {
     if (!curPath) return { ok: false, reason: "no design open" };
     const r = await gifBytes();
@@ -7805,14 +8878,16 @@ window.__ideTest = {
       problem: versionsOf.problem, versions, params: { ...paramVals } };
   },
   history: { look: lookAt, back: backToWork, continueFrom, bringBack, settle: settleWork,
-    compare: compareVersions, recorder, api: () => history, handle: () => versionsOf,
+    compare: compareVersions, compareStats: () => compareView?.stats(), recorder, api: () => history, handle: () => versionsOf,
     file: () => history.write(versionsOf, corePath(versionsOf.path)), openFile: openHistoryFile },
+  openRouterSignIn: (choices) => agentPanel.signIn(choices),        // no button starts it (`agent/sign-in.js`)
   agentPanelState: () => (agentPanel ? {
     settings: agentPanel.getSettings(), budget: agentPanel.getBudget(),
     webmcp: agentPanel.webmcp, turns: agentPanel.getMessages().length,
   } : null),
   getWasmWorkerState: () => ({ hasWorker: !!buildClient.worker, gen: buildClient.gen, disabled: wasmDisabled }),
   respawnWasmWorkerTest: () => respawnClient(buildClient),
+  stopReviewTest: () => respawnClient(reviewClient, "stopped by hand"),
 };
 // ------------------------------------------------ number hover + scrub ----
 // Learnable-Programming affordances: hovering a numeric literal shows what it
@@ -7821,7 +8896,7 @@ window.__ideTest = {
 // just places the cursor.
 function numberTokenAt(pos) {
   const line = editor.state.doc.lineAt(pos);
-  const re = /\d+(?:\.\d+)?/g;
+  const re = /\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
   let m;
   while ((m = re.exec(line.text)) !== null) {
     let from = line.from + m.index;
@@ -7884,11 +8959,9 @@ function hoverAt(clientX, clientY) {
 function beginScrub(e, tok) {
   if (looking) return;
   const raw = tok.text;
-  const decimals = raw.includes(".") ? raw.split(".")[1].length : 0;
   scrub = {
     from: tok.from, to: tok.to, raw, text: raw, state: editor.state,
-    startX: e.clientX, startValue: parseFloat(raw),
-    decimals, moved: false, downPos: tok.from,
+    startX: e.clientX, moved: false, downPos: tok.from,
   };
   e.preventDefault();
 }
@@ -7900,11 +8973,7 @@ function scrubMove(e) {
   if (!scrub.moved && Math.abs(dx) < 4) return;
   scrub.moved = true;
   document.body.style.cursor = "ew-resize";
-  const decimals = scrub.decimals + (e.shiftKey ? 1 : 0);
-  const step = Math.pow(10, -decimals);
-  const val = scrub.startValue + Math.round(dx / 8) * step;
-  const clean = (+val.toFixed(decimals)).toString();
-  const insert = clean === "-0" ? "0" : clean;
+  const insert = scrubbed(scrub.raw, Math.round(dx / 8), e.shiftKey);
   if (insert === scrub.text) return;
   suppress = suppressSourcePick = true;
   editor.dispatch({ changes: { from: scrub.from, to: scrub.from + scrub.text.length, insert } });
@@ -7951,32 +9020,31 @@ const treeRows = [];                // [{el, kind, name, root}] for sel sync
 
 function setPaneView(which, on) {
   if (!PANES.includes(which)) return;
-  const activeAndOpen = layout.editorTab === which && !layout.editorHidden;
-  if (on === false || (on === undefined && activeAndOpen)) {
-    layout.editorHidden = true;
-  } else {
-    layout.editorTab = which;
-    layout.editorHidden = false;
-  }
+  const phone = controlsMedia.matches, wasPart = phone && !$("part-view").hidden;
+  const activeAndOpen = layout.editorTab === which && paneOpen() && !wasPart;
+  const open = !(on === false || (on === undefined && activeAndOpen));
+  if (open) layout.editorTab = which;
+  if (phone) {
+    $("part-view").hidden = true;
+    if (focusOn) clearSelection();            // the mark in the model goes with the panel
+    layout.drawer = !open ? "closed" : which === "source" ? "full" : layout.drawer === "closed" ? "half" : layout.drawer;
+  } else layout.editorHidden = !open;
   applyEditorTabDom();
   applyLayout();
   persistLayout();
 }
 
 function applyEditorTabDom() {
-  const tab = layout.editorTab;
+  const tab = $("part-view").hidden ? layout.editorTab : "part";
   $("source-view").hidden = tab !== "source";
+  $("motion-view").hidden = tab !== "motion";
+  $("agent-view").hidden = tab !== "agent";
   $("tree-view").hidden = tab !== "tree";
   $("tree-view").classList.toggle("solo", tab === "tree");
   $("variants-view").hidden = tab !== "variants";
   $("history-view").hidden = tab !== "history";
   $("editor-tab-title").textContent = tab === "tree" ? "structure" : tab;
-  for (const name of PANES) {
-    const button = $(`mode-${name}`);
-    const active = !layout.editorHidden && tab === name;
-    button.classList.toggle("on", active);
-    button.setAttribute("aria-pressed", String(active));
-  }
+  markTabs();
   if (tab === "tree") renderOutline();
   if (tab === "variants") renderVariantPane();
   if (tab === "history") historyPanel?.opened(); else historyPanel?.hideHover();
@@ -7994,6 +9062,8 @@ async function refreshOutline(source) {
   if (layout.editorTab === "tree") renderOutline();
 }
 
+// The list of a phone has the things that one can touch. The sliders and the moves have their own tabs.
+const PHONE_KINDS = new Set(["part", "joint"]);
 const TREE_ICONS = {
   shape: "\u25a4", part: "\u25a3", let: "\u00b7", anchor: "\u25c7",
   surface: "\u25a7", joint: "\u229a", animate: "\u223f", param: "\u25e6",
@@ -8040,6 +9110,7 @@ function jumpToSpan(span) {
 }
 
 function treeSelect(m, root) {
+  if (controlsMedia.matches) { treePick(m, root); return; }
   const cands = treeCandidates(m.kind, m.name, root);
   const first = cands[0];
   if (m.kind === "part" && first) {
@@ -8059,9 +9130,122 @@ function treeSelect(m, root) {
   if (m.kind === "surface") openNamedPaint(m.name);
 }
 
+// ---- the part that a phone shows ----
+// A tap on the model or on a row of the tree marks the part in the model and shows its properties.
+let focusOn = null;            // { kind, name, span, ids }
+const focusRoot = new THREE.Group();
+const focusLook = new THREE.MeshBasicMaterial({ color: 0xff5a14, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
+scene.add(focusRoot);
+// The marked parts follow the pose and each new mesh of the model.
+function stepFocus() {
+  const meshes = (focusOn?.ids || []).flatMap((id) => partMeshes.get(flat(id)) || []);
+  while (focusRoot.children.length > meshes.length) focusRoot.children.pop();
+  meshes.forEach((mesh, i) => {
+    const mark = focusRoot.children[i] || new THREE.Mesh(mesh.geometry, focusLook);
+    if (!focusRoot.children[i]) {
+      Object.assign(mark, { renderOrder: 998, matrixAutoUpdate: false });
+      focusRoot.add(mark);
+    }
+    mark.geometry = mesh.geometry;
+    mark.matrix.copy(mesh.matrix);
+  });
+}
+
+function treePick(m, root) {
+  if (m.kind === "param" && !root && asset?.params[m.name]) { showSlider(m.name); return; }
+  const list = m.kind === "part" ? asset?.parts || [] : treeCandidates(m.kind, m.name, root);
+  // a row of a part stands for each of its copies, and for the parts of its sub-shape
+  const own = m.kind === "part" ? list.filter(({ id }) => root
+    ? id.startsWith(`${root}::`) && id.slice(root.length).split(/::|__/).includes(m.name)
+    : id === m.name || id.startsWith(`${m.name}::`)) : list;
+  const first = own[0];
+  selectedTarget = !first ? null : m.kind === "part" ? makePartTarget(first)
+    : m.kind === "anchor" ? makeAnchorTarget(first) : m.kind === "joint" ? jointMountTarget(first) : null;
+  previewDelta = previewQuat = previewScale = null;
+  sourcePill(selectedTarget);
+  applyGizmo();
+  highlightOutlineSelection();
+  const moved = m.kind === "joint" ? (asset?.parts || []).filter((p) => own.some((j) => j.id === p.owner)) : own;
+  showPart({ kind: m.kind, name: first && own.length === 1 ? first.id : m.name, span: m.span, ids: moved.map(({ id }) => id),
+    joint: m.kind === "joint" ? first : null });
+  if (m.kind === "surface") openNamedPaint(m.name);
+}
+
+function showSlider(name) {
+  const marked = focusOn;
+  setPaneView("variants", true);
+  focusOn = marked;                          // the part stays marked while its slider moves
+  const item = document.querySelector(`#variants-view [data-param="${CSS.escape(name)}"]`);
+  item?.scrollIntoView({ block: "center" });
+  item?.classList.add("is-found");
+  setTimeout(() => item?.classList.remove("is-found"), 1200);
+}
+
+/** Show a thing in the drawer. `null` goes back to the tab under it. */
+function showPart(what) {
+  if (!controlsMedia.matches) return;
+  focusOn = what && { ...what, ids: what.ids || (what.kind === "part" ? [what.name] : []) };
+  const view = $("part-view"), was = !view.hidden;
+  if (!focusOn) {
+    view.hidden = true;
+    if (was) applyEditorTabDom();
+    return;
+  }
+  view.hidden = false;
+  if (layout.editorTab === "source") layout.editorTab = "tree";
+  if (layout.drawer === "closed") layout.drawer = "half";
+  applyEditorTabDom();
+  applyLayout();
+  paintPart();
+}
+
+function paintPart() {
+  if (!focusOn || $("part-view").hidden) return;
+  const { kind, name, ids, span } = focusOn;
+  const meshes = ids.flatMap((id) => partMeshes.get(flat(id)) || []);
+  const box = new THREE.Box3();
+  for (const mesh of ids.length ? partMeshes.get(flat(ids[0])) || [] : []) {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    box.union(mesh.geometry.boundingBox);
+  }
+  const alike = new Set(ids.map(nameOf)).size === 1;      // the copies of one part, and not a group of parts
+  const size = box.isEmpty() || !alike ? null : box.getSize(new THREE.Vector3()).toArray();
+  const part = kind === "part" ? partById(ids[0]) : null;
+  const joint = focusOn.joint || (part?.owner && jointById(part.owner)) || null;
+  const looks = [...new Set(meshes.flatMap((mesh) => [mesh.material].flat()).map((m) => m?.name?.replace(/\.\d{3}$/, "")).filter(Boolean))];
+  const lines = span?.line && (!span.path || sourceRefIsInCurrentBuffer(span))
+    ? editor.state.doc.toString().split("\n").slice(span.line - 1, Math.max(span.line, span.end_line || 0)) : [];
+  const words = new Set(lines.join("\n").match(/[A-Za-z_]\w*/g) || []);
+  const caps = targetGizmoCaps(selectedTarget);
+  let turn = null;
+  if (joint && asset.joints.includes(joint)) {
+    const dom = joint.kind === "travel" ? [0, 1] : Array.isArray(joint.domain) ? joint.domain : [-Math.PI, Math.PI];
+    turn = slider(nameOf(joint.id), dom[0], dom[1], dofOverrides[joint.id] ?? joint.rest ?? 0, (v) => { dofOverrides[joint.id] = v; }).row;
+  }
+  drawPart($("part-view"), {
+    kind: ids.length > 1 && kind === "part" ? `${ids.length} parts` : kind, title: nameOf(name), code: !!span?.line,
+    tools: part && selectedTarget ? [["translate", "Move", "move"], ["rotate", "Rotate", "rotate"], ["scale", "Scale", "scale"], ["paint", "Paint", null]]
+      .map(([mode, label, cap]) => [mode, label, gizmoMode === mode, !!cap && !caps[cap]]) : [],
+    rows: [
+      ["Size", size && size.map(lengthText).join(" × ")],
+      ["Material", looks.map(nameOf).join(", ")],
+      ["Moves with", kind === "part" && joint ? nameOf(joint.id) : null],
+      ["Attached to", part?.attach_parent ? nameOf(part.attach_parent) : null],
+      ["Moves", kind === "joint" && ids.length ? `${ids.length} part${ids.length === 1 ? "" : "s"}` : null],
+    ],
+    slider: turn,
+    params: Object.keys(asset?.params || {}).filter((p) => words.has(p)).map((p) => [p, nameOf(p)]),
+  }, {
+    onBack: () => { setEditorSourceRef(null); setPaneView("tree", true); },
+    onTool: (mode) => setGizmoMode(gizmoMode === mode ? "select" : mode),
+    onParam: showSlider,
+    onCode: () => { setPaneView("source", true); jumpToSpan(span); },
+  });
+}
+
 function renderOutline() {
   const box = $("tree-view");
-  box.innerHTML = "";
+  box.replaceChildren();
   treeRows.length = 0;
   if (!outlineData?.shapes?.length) {
     const d = document.createElement("div");
@@ -8075,6 +9259,7 @@ function renderOutline() {
   const mainName = asset?.shape && byName.has(asset.shape)
     ? asset.shape : outlineData.shapes[outlineData.shapes.length - 1].name;
   renderShapeInto(box, byName.get(mainName), "", byName, new Set([mainName]), true);
+  if (controlsMedia.matches) { highlightOutlineSelection(); return; }
   const libs = outlineData.shapes.filter((s) => s.name !== mainName);
   if (libs.length) {
     const hdr = document.createElement("div");
@@ -8104,6 +9289,7 @@ function renderShapeInto(container, shape, root, byName, visited, defaultOpen) {
   kids.className = "tree-kids";
   container.appendChild(kids);
   for (const m of shape.members) {
+    if (controlsMedia.matches && !PHONE_KINDS.has(m.kind)) continue;
     renderMemberInto(kids, m, root, byName, visited);
   }
 }
@@ -8148,7 +9334,7 @@ function treeRow(m, root, open, onToggle) {
   ico.textContent = TREE_ICONS[m.kind] || "\u00b7";
   const name = document.createElement("span");
   name.className = "tree-name";
-  name.textContent = m.name;
+  name.textContent = controlsMedia.matches ? nameOf(m.name) : m.name;
   const meta = document.createElement("span");
   meta.className = "tree-meta";
   const bits = [];
@@ -8185,18 +9371,21 @@ function highlightOutlineSelection() {
 $("mode-source").onclick = () => setPaneView("source");
 $("mode-tree").onclick = () => setPaneView("tree");
 $("mode-variants").onclick = () => setPaneView("variants");
+$("mode-motion").onclick = () => setPaneView("motion");
+$("mode-agent").onclick = () => setPaneView("agent");
 $("mode-history").onclick = () => setPaneView("history");
 applyEditorTabDom();
 
 buildToolbar();
+if (controlsMedia.matches) placeControls();
 // Android's long-press callout must not seize the IDE's draggable UI.
 // Confine suppression to non-editable controls on phone-sized layouts;
 // CodeMirror, fields, selectors, and ordinary desktop context menus retain
 // their native selection/copy interactions.
 for (const id of ["view-pane", "tree-view", "editor-rail",
-                  "editor-tabs", "mobile-view-modes", "variants-view", "history-view"]) {
+                  "editor-tabs", "drawer-grip", "part-view", "motion-view", "agent-view", "variants-view", "history-view"]) {
   $(id)?.addEventListener("contextmenu", (event) => {
-    if (!window.matchMedia("(max-width: 700px)").matches) return;
+    if (!controlsMedia.matches) return;
     if (event.target.closest("input, textarea, select, [contenteditable='true'], .cm-editor")) return;
     event.preventDefault();
   });
@@ -8278,6 +9467,8 @@ updateSaveButton();
 $("export-glb-btn").onclick = exportGlb;
 $("screenshot-btn").onclick = captureScreenshot;
 $("capture-gif-btn").onclick = captureGif;
+$("film-motion-btn").onclick = captureMotion;
+$("film-cut-btn").onclick = captureCut;
 $("share-btn").onclick = openShareModal;
 const sharedSaveBtn = $("shared-save-btn");
 if (sharedSaveBtn) sharedSaveBtn.onclick = () => forkTransient();
@@ -8350,11 +9541,30 @@ for (const prefix of ["", "mobile-"]) {
   mode.onchange = () => setExportKeys(mode.value, 24);
 }
 syncKeyControls();
-setExportTextureSize(exportTextureSize);
-for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
-  const select = $(id);
-  if (select) select.onchange = () => setExportTextureSize(Number(select.value));
+for (const option of Object.keys(EXPORT_WORDS)) {
+  setExportWord(option, localStorage.getItem(`aitna-ide-export-${option}`));
+  for (const id of [`${option}-select`, `mobile-${option}-select`]) {
+    const select = $(id);
+    if (select) select.onchange = () => setExportWord(option, select.value);
+  }
 }
+const textureOptions = textureControls({
+  places: ["", "mobile-"].map((prefix) => ({ host: $(`${prefix}texture-options`), prefix })),
+  state: textureState,
+  text: ownSizesHere,
+  write: (text) => ownSizes.set(scenePath || curPath, text),
+  names: () => {
+    const source = (scenePath || curPath) ? getSourceForPath(scenePath || curPath) : "";
+    return materialNames(source).filter((n) => !new RegExp(`\\blet\\s+${n}\\s*:\\s*Texture\\b`).test(source));
+  },
+  changed: () => { localStorage.setItem(TEXTURE_KEY, JSON.stringify(textureState)); syncTextureDetail(); },
+});
+// One size for each picture leaves nothing for the detail to choose.
+function syncTextureDetail() {
+  for (const id of ["textures-select", "mobile-textures-select"]) $(id).disabled = Boolean(textureState.size);
+}
+syncTextureDetail();
+$("export-menu").addEventListener("toggle", () => textureOptions.show());
 
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
@@ -8374,7 +9584,7 @@ const mobileTarget = $("mobile-target-select");
 const mobileStatus = $("mobile-status");
 function syncMobileStatus() {
   if (!mobileStatus) return;
-  mobileStatus.innerHTML = "";
+  mobileStatus.replaceChildren();
   for (const id of ["pill-check", "pill-build", "pill-mesh", "pill-source"]) {
     const source = $(id);
     if (!source?.textContent || source.textContent === "—") continue;
@@ -8390,7 +9600,7 @@ function setMobileMenu(open) {
   mobileMenuBtn.setAttribute("aria-expanded", String(!!open));
   if (open) {
     const desktopTarget = $("target-select");
-    mobileTarget.innerHTML = desktopTarget.innerHTML;
+    mobileTarget.replaceChildren(...desktopTarget.cloneNode(true).childNodes);
     mobileTarget.value = desktopTarget.value;
     syncViewportRendererControls();
     syncLintTierControls();
@@ -8410,14 +9620,26 @@ function mobileAction(fn) {
 $("mobile-new-btn")?.addEventListener("click", mobileAction(newDesign));
 $("mobile-import-btn")?.addEventListener("click", mobileAction(() => importInput?.click()));
 $("mobile-delete-btn")?.addEventListener("click", mobileAction(deleteCurrentDesign));
-$("mobile-view-model")?.addEventListener("click", () => setMobileView("model"));
-$("mobile-view-split")?.addEventListener("click", () => setMobileView("split"));
-$("mobile-code-toggle")?.addEventListener("click", () => setMobileView("code"));
+$("mobile-code-btn").addEventListener("click", mobileAction(() => setPaneView("source", true)));
+$("mobile-handles-toggle").addEventListener("change", (event) => setHandlesVisible(event.target.checked));
+async function saveChats(all) {
+  const text = await agentPanel.transcript(all);
+  if (!text) { pill("pill-build", "no chat is on screen", "warn"); return; }
+  downloadBlob(new Blob([text], { type: "text/markdown" }), `aitna-chat${all ? "s" : ""}-${new Date().toISOString().slice(0, 10)}.md`);
+}
+for (const button of document.querySelectorAll("[data-chats]")) {
+  button.addEventListener("click", mobileAction(() => saveChats(button.dataset.chats === "all")));
+}
+for (const button of document.querySelectorAll("[data-failures]")) {
+  button.addEventListener("click", mobileAction(() => agentPanel.openFailures()));
+}
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
 $("mobile-export-history-btn")?.addEventListener("click", mobileAction(saveHistoryFile));
 $("mobile-export-glb-btn")?.addEventListener("click", mobileAction(exportGlb));
 $("mobile-screenshot-btn")?.addEventListener("click", mobileAction(captureScreenshot));
 $("mobile-capture-gif-btn")?.addEventListener("click", mobileAction(captureGif));
+$("mobile-film-motion-btn")?.addEventListener("click", mobileAction(captureMotion));
+$("mobile-film-cut-btn")?.addEventListener("click", mobileAction(captureCut));
 $("mobile-share-btn")?.addEventListener("click", mobileAction(openShareModal));
 $("mobile-docs-btn")?.addEventListener("click", mobileAction(() => {
   setSideTab("docs");
@@ -8576,6 +9798,10 @@ canvas.addEventListener("pointerup", (e) => {
   if (gizmoMode === "paint") { paintPick(e.clientX, e.clientY); return; }
   // pointer on (or just released from) the gizmo — not a scene pick
   if (transform.dragging || (transform.enabled && transform.axis)) return;
+  if (xray?.on) {
+    aimAt(e.clientX, e.clientY);
+    if (xray.click(raycaster)) return;    // it keeps a part whole
+  }
   const target = pickTarget(e.clientX, e.clientY);
   if (!target?.source_ref) {
     setEditorSourceRef(null);

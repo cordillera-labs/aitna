@@ -28,7 +28,7 @@
         {
           "area": 0.735152265,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "ceremony_gold",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -73,7 +73,7 @@
         {
           "area": 0.551899579,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "ceremony_gold",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -118,7 +118,7 @@
         {
           "area": 0.1363641,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "ceremony_gold",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:dfdb74ee2232161860bf8200a69d74e684da4f190053e87c147ef3098ffccd8c",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "dfdb74ee2232161860bf8200a69d74e684da4f190053e87c147ef3098ffccd8c",
+  "rel": "aitna/eval/programs/indicator_strip.aitna"
+}

@@ -28,18 +28,27 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "lamp_globe",
-          "pole",
-          0.14856573586141164
-        ],
-        [
           "base_plinth",
           "pole",
-          0.08000000481031168
+          0.08
         ]
       ],
       "parts": [
         "base_plinth",
+        "pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "lamp_globe",
+          "pole",
+          0.148566
+        ]
+      ],
+      "parts": [
         "lamp_globe",
         "pole"
       ],
@@ -56,7 +65,7 @@
     "rotor",
     "topper"
   ],
-  "pieces": 9,
+  "pieces": 10,
   "rel": "aitna/eval/programs/carnival_marquee.aitna",
   "shape": "carnival_marquee",
   "tier": "animation"

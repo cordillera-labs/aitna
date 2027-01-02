@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:08413566b3ce50d236563693311f64075977ea727b2e88e3be49f1c2daa87b4a",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "08413566b3ce50d236563693311f64075977ea727b2e88e3be49f1c2daa87b4a",
+  "rel": "aitna/eval/programs/place_pipe_probe.aitna"
+}

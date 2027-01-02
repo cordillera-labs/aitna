@@ -1,0 +1,21 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 11,
+  "ok": true,
+  "parts": [
+    "bent",
+    "drilled",
+    "fits",
+    "holed",
+    "hoop",
+    "long_ends",
+    "row",
+    "straight",
+    "twice"
+  ],
+  "pieces": 11,
+  "rel": "aitna/eval/programs/bend_probe.aitna",
+  "shape": "bend_probe",
+  "tier": "mechanism"
+}

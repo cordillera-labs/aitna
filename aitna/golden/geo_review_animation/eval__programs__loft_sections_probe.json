@@ -20,20 +20,28 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "duct",
-          "m_duct",
-          0.02852626312665304
-        ],
-        [
           "body",
           "m_body",
-          0.020721423574095763
+          0.0207214
         ]
       ],
       "parts": [
         "body",
+        "m_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "duct",
+          "m_duct",
+          0.0285263
+        ]
+      ],
+      "parts": [
         "duct",
-        "m_body",
         "m_duct"
       ],
       "suppressed": false

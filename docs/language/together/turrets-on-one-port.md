@@ -67,8 +67,6 @@ deck = shape {
 ## Where it stops
 
 - The choice is made when the design is built. It cannot change in a clip.
-- **An option plays its own `animate` only in the shape that holds it.** If you put `deck` into a larger shape, the clip is empty today
-  (AF-416). There, drive the joints with a `param` that you pass down: see [Legs that walk](legs-that-walk.md).
 
 ## Mistakes
 

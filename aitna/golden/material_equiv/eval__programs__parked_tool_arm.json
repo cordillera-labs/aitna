@@ -8,7 +8,7 @@
         {
           "area": 0.0888065466,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "arm_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.0888065493,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "arm_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.0553366608,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "arm_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -83,7 +83,7 @@
         {
           "area": 0.0195703508,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "tool_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -108,7 +108,7 @@
         {
           "area": 0.0989952775,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "arm_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -133,7 +133,7 @@
         {
           "area": 0.379686336,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "cradle_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -158,7 +158,7 @@
         {
           "area": 0.00874149692,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "accent_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -183,7 +183,7 @@
         {
           "area": 0.0110844771,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "accent_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -208,7 +208,7 @@
         {
           "area": 0.148580907,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "cradle_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -233,7 +233,7 @@
         {
           "area": 0.148580907,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "cradle_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -258,7 +258,7 @@
         {
           "area": 0.244037577,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "cradle_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

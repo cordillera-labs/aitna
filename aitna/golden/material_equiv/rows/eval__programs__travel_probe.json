@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:5e769e872361496d400abdf8a27c1310508dbc38d710a171709d5257416a2c38",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "5e769e872361496d400abdf8a27c1310508dbc38d710a171709d5257416a2c38",
+  "rel": "aitna/eval/programs/travel_probe.aitna"
+}

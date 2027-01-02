@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:b01227a10297fc56099c61a2d7dfcb125a0fc9fb841b4f8e9ae4e510df59e4aa",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "b01227a10297fc56099c61a2d7dfcb125a0fc9fb841b4f8e9ae4e510df59e4aa",
+  "rel": "aitna/eval/programs/sticker_marks.aitna"
+}

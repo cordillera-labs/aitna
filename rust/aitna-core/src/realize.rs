@@ -46,679 +46,18 @@
 //!
 //! Every transcendental goes through `libm::` (ruling Q-e, `DECISIONS.md`).
 
-use crate::geo::{Curve, Geo, Piece};
+use crate::bend;
+use crate::detail;
+use crate::geo::{attach_curves, geo_kind, points, Curve, Geo, Piece};
 use crate::loft;
 use crate::mat4::{Mat4, Vec3};
+use crate::frame_law;
+use crate::sweep_law;
 use crate::shade::{self, smooth_face, NormalField};
-use serde::Deserialize;
 use serde_json::Value;
 
-/// A triangle mesh in one space: flat positions plus triangle index triples,
-/// with an optional per-triangle PROVENANCE id.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Mesh {
-    /// Vertex positions.
-    pub pos: Vec<Vec3>,
-    /// Triangles, wound counter-clockwise seen from outside.
-    pub tris: Vec<[u32; 3]>,
-    /// The provenance id of each triangle — which `Geo` node introduced it.
-    /// See [`Mesh::stamp`] and [`crate::select`].
-    ///
-    /// INVARIANT: `prov` is EMPTY, or it holds exactly one entry per triangle.
-    /// An empty `prov` is the no-provenance FAST PATH: every triangle reads
-    /// [`PROV_UNSET`], and no op pays for the layer. A short `prov` is
-    /// transient: an op appends triangles and [`Mesh::prov_pad`] fills the tail
-    /// with [`PROV_UNSET`] at the next write. Because triangles are only ever
-    /// APPENDED, the pad keeps every earlier entry on its own triangle.
-    pub prov: Vec<u32>,
-    /// The TEXTURE-SPACE map of each triangle, as an index into
-    /// [`Mesh::tex_maps`] (R13, R18). Triangle `i` holds an affine map `T` from
-    /// its realized position `p` to its texture-space position `p_tex = T·p`:
-    /// the position with every PLACEMENT `Xf` (`Geo::Xf { place: true, .. }`)
-    /// left out. See [`Mesh::tex_of`] and [`Mesh::compose_tex`].
-    ///
-    /// INVARIANT: the same as for `prov`. `tex` is EMPTY (every triangle reads
-    /// the identity, the fast path), or it holds one index per triangle; a
-    /// short `tex` is transient, and the pad fills the tail with index 0.
-    ///
-    /// An op that copies a triangle carries its map with its provenance id
-    /// ([`Mesh::push_tri_from`]). An op that cannot trace a triangle to a source
-    /// (the SDF trio's marching-cubes extract) returns no layer: its triangles
-    /// read the identity at the level the op runs at, and a placement above
-    /// it still composes. [`Mesh::texture_space`] gives a consumer the
-    /// positions `p_tex`.
-    pub tex: Vec<u32>,
-    /// The table [`Mesh::tex`] indexes. It is empty when `tex` is empty;
-    /// otherwise entry 0 is the identity.
-    pub tex_maps: Vec<Mat4>,
-    /// The smooth surfaces this mesh samples ([`crate::shade`]). It moves with
-    /// the mesh, and no geometry reads it.
-    pub field: NormalField,
-    /// The first triangle of each quad of a curved wall ([`shade::smooth_face`]);
-    /// the other half is the next triangle. A non-planar quad has a normal and
-    /// corner angles of its own, and `crate::solidify` reads them. An op that
-    /// builds a new mesh or concatenates two keeps no entry of its operands.
-    pub quads: Vec<u32>,
-    /// The copies of an array: `(item index, end triangle)` for each item of the
-    /// OUTERMOST `Geo::Group` that made a mesh, in item order. The triangles of
-    /// a copy run from the end of the copy before it to its own end. An item
-    /// with no mesh has no entry, and the later items keep their index. Only a
-    /// part whose `Geo` peels to a `Group` may read this record: an op above
-    /// the group does not maintain it. See [`Mesh::copy_of_triangles`].
-    pub copies: Vec<(u32, u32)>,
-    /// The fingerprint of `pos` and `tris` at the moment the CSG kernel returned
-    /// them, or `None`. Read it through [`Mesh::is_kernel_output`] only: the
-    /// fields above are public, so an op can edit the mesh and leave the mark.
-    pub(crate) kernel_mark: Option<u64>,
-}
-
-/// The provenance id of a triangle no node has claimed — the reference's
-/// sentinel `0` (`realize.py::_stamp_prov`).
-pub const PROV_UNSET: u32 = 0;
-
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn dot(a: Vec3, b: Vec3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn norm(v: Vec3) -> f64 {
-    crate::vecnorm::vector_norm(&mut [v[0], v[1], v[2]])
-}
-
-fn unit(v: Vec3) -> Vec3 {
-    let n = norm(v);
-    if n > 0.0 {
-        [v[0] / n, v[1] / n, v[2] / n]
-    } else {
-        v
-    }
-}
-
-fn add(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn muls(a: Vec3, s: f64) -> Vec3 {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-
-impl Mesh {
-    /// An empty mesh.
-    pub fn new() -> Mesh {
-        Mesh::default()
-    }
-
-    /// The array item that made each triangle, from [`Mesh::copies`], or `None`
-    /// when the record does not cover the mesh.
-    pub fn copy_of_triangles(&self) -> Option<Vec<u32>> {
-        let mut out: Vec<u32> = Vec::with_capacity(self.tris.len());
-        for &(item, end) in &self.copies {
-            if (end as usize) < out.len() {
-                return None;
-            }
-            out.resize(end as usize, item);
-        }
-        (out.len() == self.tris.len()).then_some(out)
-    }
-
-    /// Append a vertex, returning its index.
-    pub fn vert(&mut self, p: Vec3) -> u32 {
-        self.pos.push(p);
-        (self.pos.len() - 1) as u32
-    }
-
-    /// Append one polygon as triangles (the triangulation rule is in the module
-    /// docstring). A loop of fewer than 3 distinct indices carries no area and
-    /// is dropped, exactly as the ε metrics treat a degenerate face.
-    pub fn face(&mut self, loop_: &[u32]) {
-        match loop_.len() {
-            0..=2 => {}
-            3 => self.tris.push([loop_[0], loop_[1], loop_[2]]),
-            _ => {
-                let pts: Vec<Vec3> = loop_.iter().map(|&i| self.pos[i as usize]).collect();
-                for t in triangulate(&pts) {
-                    self.tris
-                        .push([loop_[t[0]], loop_[t[1]], loop_[t[2]]]);
-                }
-            }
-        }
-    }
-
-    /// Concatenate `other` into this mesh, re-basing its triangle indices. The
-    /// provenance layer rides along: a `_join` CONCATENATION carries each
-    /// side's own ids, exactly as Blender's `object.join` carries the FACE
-    /// attribute (`realize.py`, the `_stamp_prov` docstring).
-    pub fn extend(&mut self, other: &Mesh) {
-        let base = self.pos.len() as u32;
-        if !self.prov.is_empty() || !other.prov.is_empty() {
-            self.prov_pad();
-            self.prov.reserve(other.tris.len());
-            for i in 0..other.tris.len() {
-                self.prov.push(other.prov_of(i));
-            }
-        }
-        if !self.tex.is_empty() || !other.tex.is_empty() {
-            // this side may have no layer yet: its triangles read the identity,
-            // index 0, so the layer starts as zeros up to here
-            self.tex_intern(&Mat4::IDENT);
-            self.tex.resize(self.tris.len(), 0);
-            let remap: Vec<u32> = other.tex_maps.iter().map(|m| self.tex_intern(m)).collect();
-            self.tex.reserve(other.tris.len());
-            for i in 0..other.tris.len() {
-                let k = other.tex.get(i).copied().unwrap_or(0) as usize;
-                self.tex.push(remap.get(k).copied().unwrap_or(0));
-            }
-        }
-        self.field.extend(&other.field);
-        self.pos.extend_from_slice(&other.pos);
-        self.tris
-            .extend(other.tris.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
-    }
-
-    /// The TEXTURE-SPACE positions a texture mapping reads (R18): `(pos, tris)`
-    /// with `pos[k] = T·p`. A mesh with no layer returns `None`, and the caller
-    /// reads `self.pos` and `self.tris` unchanged. Otherwise each triangle gets
-    /// its own three corners (one vertex may sit on triangles with different
-    /// maps), so `tris[i] = [3i, 3i + 1, 3i + 2]`, and per-corner arrays keep
-    /// the triangle order of `self.tris`.
-    pub fn texture_space(&self) -> Option<(Vec<Vec3>, Vec<[u32; 3]>)> {
-        if self.tex.is_empty() {
-            return None;
-        }
-        let mut pos = Vec::with_capacity(3 * self.tris.len());
-        for (i, t) in self.tris.iter().enumerate() {
-            let m = self.tex_of(i);
-            for &v in t {
-                pos.push(m.xform_point(self.pos[v as usize]));
-            }
-        }
-        let tris = (0..self.tris.len() as u32)
-            .map(|i| [3 * i, 3 * i + 1, 3 * i + 2])
-            .collect();
-        Some((pos, tris))
-    }
-
-    /// The texture-space map `T` of triangle `i`: `p_tex = T·p` for every
-    /// point `p` of the triangle. The identity when the mesh carries no layer.
-    pub fn tex_of(&self, i: usize) -> Mat4 {
-        match self.tex.get(i) {
-            Some(&k) => self.tex_maps[k as usize].clone(),
-            None => Mat4::IDENT,
-        }
-    }
-
-    /// The index of `m` in [`Mesh::tex_maps`], appended when it is not there.
-    /// The identity is index 0. The table is short (one entry per placement),
-    /// so a linear search from the end, where the last entry added usually
-    /// matches, is enough.
-    fn tex_intern(&mut self, m: &Mat4) -> u32 {
-        if self.tex_maps.is_empty() {
-            self.tex_maps.push(Mat4::IDENT);
-        }
-        if *m == Mat4::IDENT {
-            return 0;
-        }
-        if let Some(k) = self.tex_maps.iter().rposition(|e| e == m) {
-            return k as u32;
-        }
-        self.tex_maps.push(m.clone());
-        (self.tex_maps.len() - 1) as u32
-    }
-
-    /// Extend a NON-EMPTY texture layer to one entry per triangle, with the
-    /// identity on the tail. A mesh with no layer keeps none.
-    fn tex_pad(&mut self) {
-        if !self.tex.is_empty() {
-            self.tex.resize(self.tris.len(), 0);
-        }
-    }
-
-    /// Give every triangle from index `start` to the end the texture map `m`.
-    /// Use this after an op appends triangles that belong to one source
-    /// triangle. An identity `m` on a mesh with no layer costs nothing.
-    pub fn set_tex_tail(&mut self, start: usize, m: &Mat4) {
-        if start >= self.tris.len() || (self.tex.is_empty() && *m == Mat4::IDENT) {
-            return;
-        }
-        let k = self.tex_intern(m);
-        self.tex.resize(start, 0);
-        self.tex.resize(self.tris.len(), k);
-    }
-
-    /// Append one triangle that COPIES triangle `i` of `src`: it carries that
-    /// triangle's provenance id and its texture map.
-    pub fn push_tri_from(&mut self, t: [u32; 3], src: &Mesh, i: usize) {
-        self.push_tri(t, src.prov_of(i));
-        if !src.tex.is_empty() {
-            let m = src.tex_of(i);
-            self.set_tex_tail(self.tris.len() - 1, &m);
-        }
-    }
-
-    /// Replace the whole texture layer: one map per triangle, or an empty
-    /// vector for no layer. A layer of identities only is stored as no layer.
-    pub fn set_tex_maps(&mut self, maps: &[Mat4]) {
-        assert!(
-            maps.is_empty() || maps.len() == self.tris.len(),
-            "the texture layer holds one map per triangle"
-        );
-        self.tex.clear();
-        self.tex_maps.clear();
-        if maps.iter().all(|m| *m == Mat4::IDENT) {
-            return;
-        }
-        for (i, m) in maps.iter().enumerate() {
-            let k = self.tex_intern(m);
-            self.tex.resize(i, 0);
-            self.tex.push(k);
-        }
-    }
-
-    /// LEFT-multiply every triangle's texture map by `c`: `T ← c·T`. The
-    /// realizer calls this at a placement `Xf` (see the `Geo::Xf` arm of
-    /// `realize_dispatch`, which derives `c`).
-    pub fn compose_tex(&mut self, c: &Mat4) {
-        if *c == Mat4::IDENT || self.tris.is_empty() {
-            return;
-        }
-        if self.tex.is_empty() {
-            self.tex_maps = vec![Mat4::IDENT, c.clone()];
-            self.tex = vec![1; self.tris.len()];
-            return;
-        }
-        self.tex_pad();
-        // the new table is [I, c·E₀, c·E₁, …], so old index k becomes k + 1;
-        // a triangle at the old identity (k = 0) reads c·I = c.
-        let mut maps = Vec::with_capacity(self.tex_maps.len() + 1);
-        maps.push(Mat4::IDENT);
-        maps.extend(self.tex_maps.iter().map(|e| c.matmul(e)));
-        self.tex_maps = maps;
-        for k in self.tex.iter_mut() {
-            *k += 1;
-        }
-    }
-
-    /// Give each triangle that NO node has claimed yet (provenance
-    /// [`PROV_UNSET`]) the texture map of a claimed triangle it shares a vertex
-    /// with. These triangles are the op's OWN construction (a solidify rim, a
-    /// bevel's chamfer strip, a bridge's stitch), and the source face they
-    /// stand on is the face whose grain they continue. The walk is in triangle
-    /// index order and repeats until nothing changes, so it is deterministic.
-    /// A triangle that reaches no claimed triangle keeps its map. This runs
-    /// only when the mesh carries both layers, so a mesh with no placement
-    /// below it pays nothing.
-    pub fn tex_fill_unclaimed(&mut self) {
-        if self.tex.is_empty() || self.prov.is_empty() {
-            return;
-        }
-        self.prov_pad();
-        self.tex_pad();
-        let mut at_vert: Vec<Option<u32>> = vec![None; self.pos.len()];
-        let mut open: Vec<usize> = Vec::new();
-        for (i, t) in self.tris.iter().enumerate() {
-            if self.prov[i] == PROV_UNSET {
-                open.push(i);
-                continue;
-            }
-            for &v in t {
-                at_vert[v as usize].get_or_insert(self.tex[i]);
-            }
-        }
-        while !open.is_empty() {
-            let before = open.len();
-            open.retain(|&i| {
-                let t = self.tris[i];
-                let Some(k) = t.iter().find_map(|&v| at_vert[v as usize]) else {
-                    return true;
-                };
-                self.tex[i] = k;
-                for &v in &t {
-                    at_vert[v as usize].get_or_insert(k);
-                }
-                false
-            });
-            if open.len() == before {
-                break;
-            }
-        }
-    }
-
-    /// The provenance id of triangle `i` — [`PROV_UNSET`] when no node claimed
-    /// it, and when the mesh carries no layer at all.
-    pub fn prov_of(&self, i: usize) -> u32 {
-        self.prov.get(i).copied().unwrap_or(PROV_UNSET)
-    }
-
-    /// Extend a NON-EMPTY provenance layer to one entry per triangle, with
-    /// [`PROV_UNSET`] on the tail. A mesh with no layer keeps none — that is the
-    /// fast path.
-    fn prov_pad(&mut self) {
-        if !self.prov.is_empty() {
-            self.prov.resize(self.tris.len(), PROV_UNSET);
-        }
-    }
-
-    /// Replace the whole provenance layer. The layer is empty (no provenance)
-    /// or holds one id per triangle; anything else is a programming error, so
-    /// this asserts.
-    pub fn set_prov(&mut self, prov: Vec<u32>) {
-        assert!(
-            prov.is_empty() || prov.len() == self.tris.len(),
-            "the provenance layer holds one id per triangle"
-        );
-        self.prov = prov;
-    }
-
-    /// Give each face id that `to` names its new one.
-    fn rename_prov(&mut self, to: &std::collections::HashMap<u32, u32>) {
-        for id in &mut self.prov {
-            *id = to.get(id).copied().unwrap_or(*id);
-        }
-    }
-
-    /// STAMP `pid` onto every triangle this mesh has not claimed yet — the port
-    /// of `realize.py::_stamp_prov`.
-    ///
-    /// The realizer calls this BOTTOM-UP, so a leaf primitive claims its own
-    /// triangles first and a combinator only back-fills the triangles its own
-    /// construction introduced. A `pid` of [`PROV_UNSET`] stamps nothing.
-    pub fn stamp(&mut self, pid: u32) {
-        if pid == PROV_UNSET || self.tris.is_empty() {
-            return;
-        }
-        if self.prov.is_empty() {
-            self.prov = vec![pid; self.tris.len()];
-            return;
-        }
-        self.prov_pad();
-        for p in self.prov.iter_mut() {
-            if *p == PROV_UNSET {
-                *p = pid;
-            }
-        }
-    }
-
-    /// Append one triangle with its provenance id. Use this where an op copies
-    /// a triangle from a source mesh and must carry that triangle's id.
-    pub fn push_tri(&mut self, t: [u32; 3], pid: u32) {
-        if !self.prov.is_empty() || pid != PROV_UNSET {
-            self.prov.resize(self.tris.len(), PROV_UNSET);
-            self.prov.push(pid);
-        }
-        self.tris.push(t);
-    }
-
-    /// [`Mesh::face`], with one provenance id on every triangle the
-    /// triangulation emits.
-    pub fn face_prov(&mut self, loop_: &[u32], pid: u32) {
-        let before = self.tris.len();
-        self.face(loop_);
-        if (!self.prov.is_empty() || pid != PROV_UNSET) && self.tris.len() > before {
-            self.prov.resize(before, PROV_UNSET);
-            self.prov.resize(self.tris.len(), pid);
-        }
-    }
-
-    /// Bake an affine transform into the positions. A REFLECTING transform
-    /// (`det < 0`) turns every face inside-out, so the winding is reversed back
-    /// — the port of `realize.py::_bake`.
-    ///
-    /// A mesh with a texture layer keeps `p_tex` through the transform, which
-    /// is a MODELLING transform here: `p' = M·p` and `p_tex' = M·p_tex`, so
-    /// each map becomes `T' = M·T·M⁻¹`. A singular `M` collapses the mesh, and
-    /// then the maps stay as they are.
-    pub fn transform(&mut self, mat: &Mat4) {
-        let kernel_output = mat.linear_det().abs() >= 1e-15 && self.is_kernel_output();
-        for p in self.pos.iter_mut() {
-            *p = mat.xform_point(*p);
-        }
-        self.field.transform(mat);
-        if !self.tex.is_empty() && mat.linear_det().abs() >= 1e-15 {
-            let inv = mat.inverse();
-            for e in self.tex_maps.iter_mut().skip(1) {
-                *e = mat.matmul(&e.matmul(&inv));
-            }
-        }
-        if mat.linear_det() < 0.0 {
-            self.flip();
-        }
-        if kernel_output {
-            self.mark_kernel_output();
-        }
-    }
-
-    /// The fingerprint of the positions and the triangles (FNV-1a).
-    pub(crate) fn fingerprint(&self) -> u64 {
-        let mut h = 0xcbf2_9ce4_8422_2325u64;
-        let mut put = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23);
-        self.pos.iter().flatten().for_each(|c| put(c.to_bits()));
-        self.tris.iter().flatten().for_each(|&i| put(u64::from(i)));
-        h
-    }
-
-    /// Record that the CSG kernel made this mesh. `csg::boolean` calls it on its
-    /// result, and an invertible [`Mesh::transform`] renews it.
-    pub(crate) fn mark_kernel_output(&mut self) {
-        self.kernel_mark = Some(self.fingerprint());
-    }
-
-    /// Is this mesh, as it is NOW, the output of the CSG kernel up to a pose? An
-    /// edit of a position or a triangle after the boolean makes this false.
-    pub(crate) fn is_kernel_output(&self) -> bool {
-        self.kernel_mark.is_some_and(|k| k == self.fingerprint())
-    }
-
-    /// Reverse every triangle's winding.
-    pub fn flip(&mut self) {
-        for t in self.tris.iter_mut() {
-            t.swap(1, 2);
-        }
-    }
-
-    /// The divergence-theorem volume of the triangle soup. Positive when the
-    /// mesh is closed and wound outward.
-    pub fn signed_volume(&self) -> f64 {
-        let mut v = 0.0;
-        for t in &self.tris {
-            let a = self.pos[t[0] as usize];
-            let b = self.pos[t[1] as usize];
-            let c = self.pos[t[2] as usize];
-            v += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
-                + a[2] * (b[0] * c[1] - b[1] * c[0]);
-        }
-        v / 6.0
-    }
-
-    /// Orient a CLOSED mesh outward — the surrogate for `bmesh.ops.
-    /// recalc_face_normals` on a closed body, which picks the globally outward
-    /// orientation of a consistently wound surface. An OPEN surface has volume
-    /// 0, so this leaves it untouched; that is correct, because no gated metric
-    /// reads an open surface's winding.
-    pub fn orient_outward(&mut self) {
-        if self.signed_volume() < 0.0 {
-            self.flip();
-        }
-    }
-
-    /// Make the winding CONSISTENT across each connected component, then turn
-    /// each component outward — the port of `bmesh.ops.recalc_face_normals`.
-    ///
-    /// Two triangles that share an edge agree when they traverse that edge in
-    /// OPPOSITE directions. The walk flips whichever neighbour disagrees, so a
-    /// mesh assembled from independently wound pieces (a loft's band plus its
-    /// two caps) becomes one orientable surface; each component's divergence
-    /// volume then fixes its global sign. An OPEN component has no meaningful
-    /// sign, and no gated metric reads one.
-    pub fn recalc_normals(&mut self) {
-        let n = self.tris.len();
-        let sides = crate::csg::Sides::of(&self.tris);
-        let mut seen = vec![false; n];
-        for start in 0..n {
-            if seen[start] {
-                continue;
-            }
-            seen[start] = true;
-            let mut comp = vec![start];
-            let mut stack = vec![start];
-            while let Some(i) = stack.pop() {
-                let t = self.tris[i];
-                for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                    for j in sides.on_edge(a, b) {
-                        if j == i || seen[j] {
-                            continue;
-                        }
-                        let u = self.tris[j];
-                        // the neighbour agrees when it walks the shared edge b→a.
-                        let agrees = [(u[0], u[1]), (u[1], u[2]), (u[2], u[0])]
-                            .iter()
-                            .any(|&(x, y)| x == b && y == a);
-                        if !agrees {
-                            self.tris[j].swap(1, 2);
-                        }
-                        seen[j] = true;
-                        comp.push(j);
-                        stack.push(j);
-                    }
-                }
-            }
-            let mut vol = 0.0;
-            for &i in &comp {
-                let t = self.tris[i];
-                let (a, b, c) = (
-                    self.pos[t[0] as usize],
-                    self.pos[t[1] as usize],
-                    self.pos[t[2] as usize],
-                );
-                vol += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
-                    + a[2] * (b[0] * c[1] - b[1] * c[0]);
-            }
-            if vol < 0.0 {
-                for &i in &comp {
-                    self.tris[i].swap(1, 2);
-                }
-            }
-        }
-    }
-}
-
-/// Newell's normal of a closed loop, not normalized — robust for a
-/// near-degenerate loop where a single cross product is not.
-fn newell(pts: &[Vec3]) -> Vec3 {
-    let n = pts.len();
-    let mut nrm = [0.0f64; 3];
-    for i in 0..n {
-        let a = pts[i];
-        let b = pts[(i + 1) % n];
-        nrm[0] += (a[1] - b[1]) * (a[2] + b[2]);
-        nrm[1] += (a[2] - b[2]) * (a[0] + b[0]);
-        nrm[2] += (a[0] - b[0]) * (a[1] + b[1]);
-    }
-    nrm
-}
-
-/// The mean of a non-empty point list.
-fn mean(pts: &[Vec3]) -> Vec3 {
-    let s = pts.iter().fold([0.0; 3], |s, &p| add(s, p));
-    muls(s, 1.0 / pts.len() as f64)
-}
-
-/// Does the diagonal `p0–p2` fold the quad back on itself? The port of
-/// Blender's `is_quad_flip_v3_first_third_fast`: the two triangles of that
-/// diagonal have normals that point away from each other.
-fn quad_folds(q: &[Vec3]) -> bool {
-    let d = sub(q[2], q[0]);
-    dot(cross(sub(q[1], q[0]), d), cross(sub(q[3], q[0]), d)) > 0.0
-}
-
-/// Triangulate one polygon, returning index triples INTO `pts`. The module
-/// docstring states the rule.
-///
-/// A quad splits at its first corner, or at its second when the first folds it.
-/// A larger convex loop fans from index 0. A larger non-convex loop is
-/// ear-clipped in the plane of its Newell normal: a fan of a non-convex loop
-/// covers area outside the polygon and misses area inside it, so it is a
-/// different SURFACE — the `polygon` prim reaches this path.
-fn triangulate(pts: &[Vec3]) -> Vec<[usize; 3]> {
-    let n = pts.len();
-    if n < 3 {
-        return Vec::new();
-    }
-    if n == 4 {
-        return if quad_folds(pts) {
-            vec![[0, 1, 3], [1, 2, 3]]
-        } else {
-            vec![[0, 1, 2], [0, 2, 3]]
-        };
-    }
-    let nrm = unit(newell(pts));
-    let convex = (0..n).all(|i| {
-        let a = pts[i];
-        let b = pts[(i + 1) % n];
-        let c = pts[(i + 2) % n];
-        dot(cross(sub(b, a), sub(c, b)), nrm) >= 0.0
-    });
-    if convex || norm(nrm) == 0.0 {
-        return (1..n - 1).map(|i| [0, i, i + 1]).collect();
-    }
-    ear_clip(pts, nrm)
-}
-
-/// Ear clipping in the plane of `nrm`. O(n²), which is ample: the largest
-/// corpus `polygon` is a few dozen points.
-fn ear_clip(pts: &[Vec3], nrm: Vec3) -> Vec<[usize; 3]> {
-    let n = pts.len();
-    let mut left: Vec<usize> = (0..n).collect();
-    let mut out: Vec<[usize; 3]> = Vec::with_capacity(n.saturating_sub(2));
-    let convex_at = |a: Vec3, b: Vec3, c: Vec3| dot(cross(sub(b, a), sub(c, b)), nrm) > 0.0;
-    let mut guard = 0;
-    while left.len() > 3 && guard < 4 * n {
-        guard += 1;
-        let m = left.len();
-        let mut clipped = false;
-        for i in 0..m {
-            let (ia, ib, ic) = (left[(i + m - 1) % m], left[i], left[(i + 1) % m]);
-            let (a, b, c) = (pts[ia], pts[ib], pts[ic]);
-            if !convex_at(a, b, c) {
-                continue;
-            }
-            let contains = left.iter().any(|&j| {
-                j != ia && j != ib && j != ic && point_in_tri(pts[j], a, b, c, nrm)
-            });
-            if contains {
-                continue;
-            }
-            out.push([ia, ib, ic]);
-            left.remove(i);
-            clipped = true;
-            break;
-        }
-        if !clipped {
-            break; // self-intersecting or degenerate — fall through to the fan
-        }
-    }
-    for i in 1..left.len().saturating_sub(1) {
-        out.push([left[0], left[i], left[i + 1]]);
-    }
-    out
-}
-
-fn point_in_tri(p: Vec3, a: Vec3, b: Vec3, c: Vec3, nrm: Vec3) -> bool {
-    let s1 = dot(cross(sub(b, a), sub(p, a)), nrm);
-    let s2 = dot(cross(sub(c, b), sub(p, b)), nrm);
-    let s3 = dot(cross(sub(a, c), sub(p, c)), nrm);
-    (s1 >= 0.0 && s2 >= 0.0 && s3 >= 0.0) || (s1 <= 0.0 && s2 <= 0.0 && s3 <= 0.0)
-}
+pub use crate::mesh::{Mesh, PROV_UNSET};
+use crate::mesh::{add, cross, dot, mean, muls, newell, norm, sub, unit};
 
 // --------------------------------------------------------------------------- //
 //  resolution constants — the realizer-only tessellation profile               //
@@ -794,6 +133,12 @@ fn cone_mesh(r0: f64, r1: f64, h: f64, seg: usize, smooth: bool) -> Mesh {
     let mut m = Mesh::new();
     let (z0, z1) = (-h / 2.0, h / 2.0);
     let ring = |m: &mut Mesh, r: f64, z: f64| -> Vec<u32> {
+        if !smooth {
+            // the corners of the polygon, from the top one clockwise, as the ring below
+            let c = crate::pathmath::polygon_corners(seg, r);
+            let at = |k: usize| c[(seg / 2 + 1 + seg - k) % seg];
+            return (0..seg).map(|k| m.vert([at(k)[0], at(k)[1], z])).collect();
+        }
         (0..seg)
             .map(|k| {
                 let a = cone_angle(k, seg);
@@ -849,8 +194,8 @@ fn cone_mesh(r0: f64, r1: f64, h: f64, seg: usize, smooth: bool) -> Mesh {
 /// A UV sphere (`bmesh.ops.create_uvsphere`, `u_segments = SPH_SEG`,
 /// `v_segments = max(2, SPH_SEG / 2)`).
 pub fn bm_sphere(r: f64) -> Mesh {
-    let u = SPH_SEG;
-    let v = (SPH_SEG / 2).max(2);
+    let u = crate::detail::ring(r, SPH_SEG);
+    let v = (u / 2).max(2);
     let mut m = Mesh::new();
     let north = m.vert([0.0, 0.0, r]);
     let mut rings: Vec<Vec<u32>> = Vec::with_capacity(v - 1);
@@ -895,6 +240,19 @@ pub fn bm_disc(r: f64, seg: usize) -> Mesh {
             let a = circle_angle(k, seg);
             m.vert([r * libm::cos(a), r * libm::sin(a), 0.0])
         })
+        .collect();
+    m.face(&ring);
+    m
+}
+
+/// The face of a regular polygon (`realize.py::_bm_ngon`). The first vertex is the top
+/// corner, as in [`bm_disc`], so a loft between the two starts at one side.
+fn bm_ngon(sides: usize, r: f64) -> Mesh {
+    let c = crate::pathmath::polygon_corners(sides, r);
+    let mut m = Mesh::new();
+    let ring: Vec<u32> = (0..sides)
+        .map(|k| c[(sides / 2 + 1 + k) % sides])
+        .map(|p| m.vert([p[0], p[1], 0.0]))
         .collect();
     m.face(&ring);
     m
@@ -1019,47 +377,41 @@ fn vec3(v: &Value, key: &str) -> Result<Vec3, String> {
     ])
 }
 
-pub(crate) fn points(v: &Value) -> Vec<Vec3> {
-    v.as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|p| p.as_array())
-                .map(|p| {
-                    [
-                        p.first().and_then(|x| x.as_f64()).unwrap_or(0.0),
-                        p.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0),
-                        p.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0),
-                    ]
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// One primitive in its local frame (`realize.py::_bm_prim`).
 pub fn bm_prim(kind: &str, params: &Value) -> Result<Mesh, String> {
     Ok(match kind {
         "box" => bm_box(vec3(params, "min")?, vec3(params, "max")?),
         "cyl" => {
             let r = f(params, "r")?;
-            bm_cone(r, r, f(params, "h")?, CYL_SEG)
+            bm_cone(r, r, f(params, "h")?, detail::ring(r, CYL_SEG))
         }
-        "cone" => bm_cone(f(params, "r0")?, f(params, "r1")?, f(params, "h")?, CYL_SEG),
+        "cone" => {
+            let (r0, r1) = (f(params, "r0")?, f(params, "r1")?);
+            bm_cone(r0, r1, f(params, "h")?, detail::ring(r0.max(r1), CYL_SEG))
+        }
         "sphere" => bm_sphere(f(params, "r")?),
         "prism" => {
             let r = f(params, "r")?;
             cone_mesh(r, r, f(params, "h")?, usz(params, "sides")?.max(3), false)
         }
         "disc" => {
-            let mut m = bm_disc(f(params, "r")?, CYL_SEG);
-            round_rims(&mut m, 0..CYL_SEG);
+            let r = f(params, "r")?;
+            let n = detail::ring(r, CYL_SEG);
+            let mut m = bm_disc(r, n);
+            round_rims(&mut m, 0..n);
             m
         }
         "quad" => bm_quad(f(params, "w")?, f(params, "h")?),
-        "ngon" => bm_disc(f(params, "r")?, usz(params, "sides")?.max(3)),
+        "ngon" => bm_ngon(usz(params, "sides")?.max(3), f(params, "r")?),
         "polygon" => bm_polygon(&points(params.get("pts").unwrap_or(&Value::Null))),
-        "annulus" => bm_annulus(f(params, "inner")?, f(params, "outer")?, CYL_SEG),
-        "sector" => bm_sector(f(params, "r")?, f(params, "a0")?, f(params, "a1")?, CYL_SEG),
+        "annulus" => {
+            let outer = f(params, "outer")?;
+            bm_annulus(f(params, "inner")?, outer, detail::ring(outer, CYL_SEG))
+        }
+        "sector" => {
+            let (r, a0, a1) = (f(params, "r")?, f(params, "a0")?, f(params, "a1")?);
+            bm_sector(r, a0, a1, detail::sector(r, a1 - a0, CYL_SEG))
+        }
         other => return Err(format!("unknown primitive '{other}'")),
     })
 }
@@ -1119,110 +471,6 @@ fn closed_loop(pts: &[Vec3]) -> bool {
     pts.len() > 2 && crate::vecnorm::dist3(pts[0], pts[pts.len() - 1]) < 1e-6
 }
 
-/// Unit tangent at each rail point, central difference
-/// (`realize.py::_rail_tangents`).
-fn rail_tangents(pts: &[Vec3], closed: bool) -> Vec<Vec3> {
-    let n = pts.len();
-    (0..n)
-        .map(|i| {
-            let t = if closed {
-                sub(pts[(i + 1) % n], pts[(i + n - 1) % n])
-            } else if i == 0 {
-                sub(pts[1], pts[0])
-            } else if i == n - 1 {
-                sub(pts[n - 1], pts[n - 2])
-            } else {
-                sub(pts[i + 1], pts[i - 1])
-            };
-            if norm(t) > 1e-9 {
-                unit(t)
-            } else {
-                [0.0, 0.0, 1.0]
-            }
-        })
-        .collect()
-}
-
-/// Rotate `v` about `axis` by `angle` (Rodrigues) — the vector form of the
-/// quaternion the reference applies to a frame axis.
-fn rotate_about(v: Vec3, axis: Vec3, angle: f64) -> Vec3 {
-    let k = unit(axis);
-    let (c, s) = (libm::cos(angle), libm::sin(angle));
-    let kv = cross(k, v);
-    let kd = dot(k, v);
-    [
-        v[0] * c + kv[0] * s + k[0] * kd * (1.0 - c),
-        v[1] * c + kv[1] * s + k[1] * kd * (1.0 - c),
-        v[2] * c + kv[2] * s + k[2] * kd * (1.0 - c),
-    ]
-}
-
-fn angle_between(a: Vec3, b: Vec3) -> f64 {
-    libm::atan2(norm(cross(a, b)), dot(a, b))
-}
-
-/// Per-rail-point parallel-transport frames `(origin, u, v)`
-/// (`realize.py::_section_frames`), including the closed-rail holonomy unwind.
-pub(crate) fn section_frames(pts: &[Vec3], closed: bool) -> Vec<(Vec3, Vec3, Vec3)> {
-    let tangents = rail_tangents(pts, closed);
-    let t0 = tangents[0];
-    let reference = if t0[2].abs() < 0.9 {
-        [0.0, 0.0, 1.0]
-    } else {
-        [1.0, 0.0, 0.0]
-    };
-    let mut u = unit(cross(reference, t0));
-    let mut v = unit(cross(t0, u));
-    let mut out = vec![(pts[0], u, v)];
-    for i in 1..pts.len() {
-        let (tp, tc) = (tangents[i - 1], tangents[i]);
-        let axis = cross(tp, tc);
-        if norm(axis) > 1e-9 {
-            let a = angle_between(tp, tc);
-            u = unit(rotate_about(u, axis, a));
-            v = unit(rotate_about(v, axis, a));
-        }
-        out.push((pts[i], u, v));
-    }
-    if !closed {
-        return out;
-    }
-    let n = pts.len();
-    let mut u_end = out[n - 1].1;
-    let (tp, tc) = (tangents[n - 1], tangents[0]);
-    let axis = cross(tp, tc);
-    if norm(axis) > 1e-9 {
-        u_end = unit(rotate_about(u_end, axis, angle_between(tp, tc)));
-    }
-    let drift = libm::atan2(dot(cross(u_end, out[0].1), t0), dot(u_end, out[0].1));
-    if drift.abs() < 1e-9 {
-        return out;
-    }
-    let seg: Vec<f64> = (0..n)
-        .map(|i| crate::vecnorm::dist3(pts[(i + 1) % n], pts[i]))
-        .collect();
-    let total = {
-        let s: f64 = seg.iter().sum();
-        if s == 0.0 {
-            1.0
-        } else {
-            s
-        }
-    };
-    let mut acc = 0.0;
-    let mut corrected = Vec::with_capacity(n);
-    for (i, (p, ui, vi)) in out.iter().enumerate() {
-        let roll = drift * (acc / total);
-        corrected.push((
-            *p,
-            unit(rotate_about(*ui, tangents[i], roll)),
-            unit(rotate_about(*vi, tangents[i], roll)),
-        ));
-        acc += seg[i];
-    }
-    corrected
-}
-
 /// The 2-D section of a sweep profile: `(verts2d, loops, caps)`
 /// (`realize.py::_profile_section`).
 ///
@@ -1275,7 +523,7 @@ fn profile_section(prof: Option<&Geo>) -> Result<Section, String> {
     }
     // a filled region: realize it flat and read its boundary loops + faces.
     let region = match prof {
-        Some(g) => realize_in(g, &Mat4::IDENT)?,
+        Some(g) => detail::aside(|| realize_in(g, &Mat4::IDENT))?,
         None => None,
     };
     match region {
@@ -1307,12 +555,6 @@ fn profile_section(prof: Option<&Geo>) -> Result<Section, String> {
     }
 }
 
-/// Ordered vertex-index loops of a mesh's boundary — the edges used by exactly
-/// one triangle (`realize.py::_boundary_loops`).
-pub(crate) fn boundary_loops_of(m: &Mesh) -> Vec<Vec<usize>> {
-    boundary_loops(m)
-}
-
 /// The boundary loops of a realized PROFILE region, in the shared direction
 /// (`realize.py::_profile_loops`).
 ///
@@ -1342,55 +584,11 @@ fn profile_loops(m: &Mesh, base: Option<&Geo>) -> Vec<Vec<usize>> {
     loops
 }
 
-fn boundary_loops(m: &Mesh) -> Vec<Vec<usize>> {
-    use std::collections::HashMap;
-    let mut count: HashMap<(usize, usize), i32> = HashMap::new();
-    let mut dir: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
-    for t in &m.tris {
-        for (a, b) in [
-            (t[0] as usize, t[1] as usize),
-            (t[1] as usize, t[2] as usize),
-            (t[2] as usize, t[0] as usize),
-        ] {
-            let key = if a < b { (a, b) } else { (b, a) };
-            *count.entry(key).or_insert(0) += 1;
-            dir.entry(key).or_insert((a, b));
-        }
-    }
-    let mut next: HashMap<usize, usize> = HashMap::new();
-    for (key, n) in &count {
-        if *n == 1 {
-            let (a, b) = dir[key];
-            next.insert(a, b);
-        }
-    }
-    let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
-    let mut starts: Vec<usize> = next.keys().copied().collect();
-    starts.sort_unstable();
-    let mut out = Vec::new();
-    for s in starts {
-        if seen.contains(&s) {
-            continue;
-        }
-        let mut loop_ = Vec::new();
-        let mut cur = s;
-        while seen.insert(cur) {
-            loop_.push(cur);
-            match next.get(&cur) {
-                Some(&n) => cur = n,
-                None => break,
-            }
-        }
-        if loop_.len() >= 3 {
-            out.push(loop_);
-        }
-    }
-    out
-}
+use crate::mesh::boundary_loops;
 
 /// The tightest DISCRETE turn radius of a rail polyline — the smallest
 /// circumradius `abc / 4A` of three consecutive points
-/// (`realize.py::_min_turn_radius`). Advisory only: [`check_sweep`] decides on
+/// (`realize.py::_min_turn_radius`). Advisory only: [`covered`] decides on
 /// the exact crossing predicate, and this number only goes in the message.
 fn min_turn_radius(pts: &[Vec3]) -> Option<f64> {
     let mut best = f64::INFINITY;
@@ -1405,33 +603,76 @@ fn min_turn_radius(pts: &[Vec3]) -> Option<f64> {
     best.is_finite().then_some(best)
 }
 
-/// REFUSE a swept tube whose WALL folds through itself, and say why
-/// (`realize.py::_check_walls`).
+/// The wall of a tube, in the steps of its rail.
+struct Walls<'a> {
+    /// The wall faces only.
+    mesh: &'a Mesh,
+    /// The count of triangles up to the end of each step.
+    upto: &'a [usize],
+    /// The faces of the section, and the vertices of ring `r`: `None` where the section is one point.
+    caps: &'a [Vec<usize>],
+    ring: &'a dyn Fn(usize) -> Option<Vec<u32>>,
+    closed: bool,
+}
+
+/// A tube whose WALL passes through itself denotes the region that the profile covers
+/// (`realize.py::_covered`, DECISIONS "A sweep denotes the region that its profile covers").
+/// `Ok(None)`: no wall crosses, and the one lofted skin is that region.
 ///
-/// When the rail's turn radius drops below the profile's, the inner wall sweeps
-/// past the centreline and the lofted skin self-intersects. Such a skin is not
-/// a Solid: it bounds no well-defined volume, and the kernel refuses it as a
-/// boolean operand. The refusal lands HERE, at the sweep that caused it, rather
-/// than at the union that later consumed it.
+/// - Steps that are not neighbours cross: a coil with a small pitch, or a knot. The rail is cut into
+///   runs in which nothing crosses, and the closed tubes of the runs are united.
+/// - Neighbour steps cross, or a section goes back along the rail (`folds`): the profile is wider than
+///   the bend. The tube of one step is inside out there, so no union of steps exists, and the
+///   realizer REFUSES the sweep.
 ///
-/// `m` carries the WALL faces ONLY, and the caller applies the test only to a
-/// sweep that has END CAPS — a closed section, so a Solid. Both restrictions are
-/// load-bearing:
-///
-/// * an OPEN ribbon bounds no volume, so it cannot fold through itself in the
-///   sense this refusal means;
-/// * a cap lies in the plane its own boundary ring lies in, up to rounding. An
-///   exact predicate on approximately-coplanar inputs reads that rounding as a
-///   strict sign change, so a cap tested against the wall it caps reports a
-///   crossing that is not there. Measured on `guard_rail::beam`: wall-vs-wall
-///   clean, wall-vs-end-cap "crossing", and the reference disagreed only
-///   because Blender stores the same coordinates in f32 and the rounding
-///   vanishes. The WALL is where a fold is real and where the two backends
-///   agree.
-fn check_walls(m: &Mesh, rail: &[Vec3]) -> Result<(), String> {
-    if !crate::csg::self_crosses(m) {
-        return Ok(());
+/// The caller asks only for a section with END CAPS, because an open ribbon bounds no volume. The caps
+/// are not in the test: a cap lies in the plane of its own ring only up to rounding, and the exact
+/// predicate reads that rounding as a crossing (`guard_rail::beam`).
+fn covered(w: &Walls, folds: impl FnOnce() -> bool, rail: &[Vec3]) -> Result<Option<Mesh>, String> {
+    let n = w.upto.len();
+    let step: Vec<usize> = (0..w.mesh.tris.len()).map(|t| w.upto.partition_point(|&e| e <= t)).collect();
+    let crossed = crate::csg::crossing_parts(w.mesh, &step);
+    if crossed.is_empty() {
+        return Ok(None);
     }
+    if crossed.iter().any(|&(i, j)| j - i < 2 || (w.closed && j - i == n - 1)) || folds() {
+        return Err(fold_error(rail));
+    }
+    // a cap can cross the walls of its own run at a sharp corner: halve such a run
+    let mut left = sweep_law::runs(&crossed, n);
+    left.reverse();
+    let mut pieces = Vec::new();
+    while let Some(run) = left.pop() {
+        let piece = {
+            let first = if run.start == 0 { 0 } else { w.upto[run.start - 1] };
+            let mut m = Mesh { tris: w.mesh.tris[first..w.upto[run.end - 1]].to_vec(), ..Mesh::new() };
+            m.pos.clone_from(&w.mesh.pos);
+            for cap in w.caps {
+                if let Some(ring) = (w.ring)(run.start) {
+                    m.face(&cap.iter().rev().map(|&i| ring[i]).collect::<Vec<u32>>());
+                }
+                if let Some(ring) = (w.ring)(run.end) {
+                    m.face(&cap.iter().map(|&i| ring[i]).collect::<Vec<u32>>());
+                }
+            }
+            m.recalc_normals();
+            m
+        };
+        if !crate::csg::self_crosses(&piece) {
+            pieces.push(piece);
+        } else if run.len() > 1 {
+            let mid = run.start + run.len() / 2;
+            left.extend([mid..run.end, run.start..mid]);
+        } else {
+            return Err(fold_error(rail));
+        }
+    }
+    let mut out = crate::csg::union_in_kernel(&pieces)?;
+    out.field.clone_from(&w.mesh.field);
+    Ok(Some(out))
+}
+
+fn fold_error(rail: &[Vec3]) -> String {
     let hint = match min_turn_radius(rail) {
         Some(r) => format!(
             " The sampled rail's tightest turn radius is {r:.6}; the profile must fit \
@@ -1439,20 +680,16 @@ fn check_walls(m: &Mesh, rail: &[Vec3]) -> Result<(), String> {
         ),
         None => String::new(),
     };
-    Err(format!(
+    format!(
         "a `sweep` whose profile is wider than the rail's turn radius folds through \
          itself — the swept skin self-intersects, so it is not a Solid and no boolean \
          can consume it.{hint} Widen the bend or narrow the profile."
-    ))
+    )
 }
 
 /// Sweep a profile along a rail polyline (`realize.py::_bm_sweep`).
 ///
-/// A sweep whose WALL folds through itself is refused by [`check_walls`], on
-/// the same exact crossing predicate the kernel applies to a boolean operand.
-/// The reference used to voxel-remesh such a skin into an outer hull; that heal
-/// is gone from both sides (`DECISIONS.md`, "A `sweep` that folds through itself
-/// is REFUSED, not healed").
+/// A tube whose WALL passes through itself is the region that it covers, or a refusal ([`covered`]).
 ///
 /// `check` is false for an `Edges` rail — an edge TRACE is decoration, not an
 /// operand, and a thin tube round a closed rim's 90° corner overlaps by a hair
@@ -1461,6 +698,7 @@ fn bm_sweep(
     prof: Option<&Geo>,
     rail: &[Vec3],
     rail_sides: &[(Vec3, Vec3)],
+    (up, ends): (Option<Vec3>, frame_law::Ends),
     check: bool,
 ) -> Result<Mesh, String> {
     if rail.len() < 2 {
@@ -1473,7 +711,8 @@ fn bm_sweep(
     }
     let (verts2d, loops, caps, sides) = profile_section(prof)?;
     let mut m = Mesh::new();
-    let frames = section_frames(&pts, rail_closed);
+    // a closed rail repeats its first frame, which no ring needs
+    let frames = &frame_law::rail_frames(rail, ends, up)[..pts.len()];
     let rings: Vec<Vec<u32>> = frames
         .iter()
         .map(|(p, u, v)| {
@@ -1506,6 +745,7 @@ fn bm_sweep(
         let (_, u, v) = &frames[i];
         add(muls(*u, t[0]), muls(*v, t[1]))
     };
+    let (mut upto, mut of_loop) = (Vec::with_capacity(span), Vec::new());
     for i in 0..span {
         let i1 = (i + 1) % n;
         let (a, b) = (&rings[i], &rings[i1]);
@@ -1532,12 +772,21 @@ fn bm_sweep(
                 ];
                 smooth_face(&mut m, &l4, &n4);
             }
+            of_loop.resize(m.tris.len(), li);
         }
+        upto.push(m.tris.len());
     }
-    // The refusal is decided HERE, on the wall faces alone and before the caps
-    // join them — see [`check_walls`] for why the caps must stay out of it.
     if check && !caps.is_empty() {
-        check_walls(&m, &pts)?;
+        let ring = |r: usize| Some(rings[r % n].clone());
+        let folds = || {
+            let at: Vec<Vec<Vec3>> =
+                (0..=span).map(|r| rings[r % n].iter().map(|&v| m.pos[v as usize]).collect()).collect();
+            sweep_law::folds(&(0..=span).map(|r| frames[r % n]).collect::<Vec<_>>(), &at, &loops)
+        };
+        let walls = Walls { mesh: &m, upto: &upto, caps: &caps, ring: &ring, closed: rail_closed };
+        if let Some(region) = covered(&walls, folds, &pts)? {
+            return Ok(region);
+        }
     }
     if !rail_closed {
         for cap in &caps {
@@ -1548,7 +797,162 @@ fn bm_sweep(
         }
     }
     m.recalc_normals();
+    if rail_closed && !caps.is_empty() {
+        turn_holes(&mut m, &of_loop, &sweep_law::holes(&verts2d, &loops));
+    }
     Ok(m)
+}
+
+/// Turn the walls of the holes of a closed hollow tube (`realize.py::_turn_holes`). Such a tube has no
+/// cap, so each wall is a surface of its own, and `recalc_normals` turns each one out. `of_loop` holds
+/// the loop of each triangle.
+fn turn_holes(m: &mut Mesh, of_loop: &[usize], holes: &[bool]) {
+    for (t, &l) in m.tris.iter_mut().zip(of_loop) {
+        if holes[l] {
+            t.swap(1, 2);
+        }
+    }
+}
+
+/// A sweep whose section changes along the rail ([`sweep_law`]): one ring for each row of `law`
+/// (`realize.py::_bm_law_sweep`). A section with the scale 0 at an end is one point, with no cap.
+fn law_sweep(
+    prof: Option<&Geo>,
+    rail: &[Vec3],
+    rail_sides: &[(Vec3, Vec3)],
+    law: &[sweep_law::Row],
+    (up, ends): (Option<Vec3>, frame_law::Ends),
+) -> Result<Mesh, String> {
+    let closed = closed_loop(rail);
+    let fr = sweep_law::fractions(rail);
+    let rows = sweep_law::merge(law, &fr);
+    let (verts2d, loops, caps, sides) = profile_section(prof)?;
+    let ((verts2d, loops, sides), cuts) = sweep_law::refine(&rows, (verts2d, loops, sides));
+    let caps = sweep_law::cut_caps(caps, &cuts);
+    let poses = sweep_law::poses(&rows, &fr, &frame_law::rail_frames(rail, ends, up));
+    let rings: Vec<Vec<Vec3>> =
+        rows.iter().zip(&poses).map(|((r, _), f)| sweep_law::ring(r, f, &verts2d)).collect();
+    let to = closed.then(|| sweep_law::closing(&rows, &verts2d, &loops)).transpose()?;
+    let smooth = sweep_law::smooth_rows(&rows, rail_sides, closed);
+    let wall = sweep_law::Wall { rows: &rows, rings: &rings, smooth, to: to.as_deref() };
+    let tip = |r: usize| rows[r].0[1] == 0.0;
+
+    let mut m = Mesh::new();
+    let last = rows.len() - 1;
+    let mut ids: Vec<Vec<u32>> = Vec::with_capacity(rows.len());
+    for (r, pts) in rings.iter().enumerate() {
+        ids.push(match &to {
+            Some(to) if r == last => to.iter().map(|&q| ids[0][q]).collect(),
+            _ if tip(r) => vec![m.vert(pts[0]); pts.len()],
+            _ => pts.iter().map(|&p| m.vert(p)).collect(),
+        });
+    }
+    // the normal of the wall of the quad `r`, at its start or its end
+    let normal = |r: usize, end: bool, p: usize, t: Vec3| {
+        let (q, near) = if end { (r + 1, r) } else { (r, r + 1) };
+        let [x, y] = sweep_law::tangent(&rows, q, near, t);
+        let (_, u, v) = &poses[q];
+        unit(cross(add(muls(*u, x), muls(*v, y)), wall.along(r, end, p)))
+    };
+    let (mut upto, mut of_loop) = (Vec::with_capacity(last), Vec::new());
+    for r in 0..last {
+        let (a, b) = (&ids[r], &ids[r + 1]);
+        for (li, (l, wraps)) in loops.iter().enumerate() {
+            for k in 0..if *wraps { l.len() } else { l.len().saturating_sub(1) } {
+                let (p, q) = (l[k], l[(k + 1) % l.len()]);
+                let mut face = vec![a[p], a[q], b[q], b[p]];
+                let side = sides.get(li).and_then(|s| s.get(k));
+                let mut n: Vec<Vec3> = side.map_or(Vec::new(), |&(tp, tq)| {
+                    vec![
+                        normal(r, false, p, tp),
+                        normal(r, false, q, tq),
+                        normal(r, true, q, tq),
+                        normal(r, true, p, tp),
+                    ]
+                });
+                // a triangle to the tip
+                let pair = if tip(r) { Some((0, 1)) } else { tip(r + 1).then_some((2, 3)) };
+                if let Some((keep, drop)) = pair {
+                    face.remove(drop);
+                    if !n.is_empty() {
+                        n[keep] = add(n[keep], n[drop]);
+                        n.remove(drop);
+                    }
+                }
+                if n.is_empty() {
+                    m.face(&face);
+                } else {
+                    smooth_face(&mut m, &face, &n);
+                }
+            }
+            of_loop.resize(m.tris.len(), li);
+        }
+        upto.push(m.tris.len());
+    }
+    if !caps.is_empty() {
+        if sweep_law::folds(&poses, &rings, &loops) {
+            return Err(fold_error(rail));
+        }
+        let ring = |r: usize| (!tip(r)).then(|| ids[r].clone());
+        if let Some(region) = covered(&Walls { mesh: &m, upto: &upto, caps: &caps, ring: &ring, closed }, || false, rail)? {
+            return Ok(region);
+        }
+    }
+    if !closed {
+        for cap in &caps {
+            if !tip(0) {
+                let first: Vec<u32> = cap.iter().rev().map(|&i| ids[0][i]).collect();
+                m.face(&first);
+            }
+            if !tip(last) {
+                let end: Vec<u32> = cap.iter().map(|&i| ids[last][i]).collect();
+                m.face(&end);
+            }
+        }
+    }
+    if loops.iter().all(|(_, wraps)| *wraps) {
+        m.recalc_normals(); // a ribbon keeps the front of its construction
+        if closed && !caps.is_empty() {
+            turn_holes(&mut m, &of_loop, &sweep_law::holes(&verts2d, &loops));
+        }
+    }
+    Ok(m)
+}
+
+/// Do two parts of a bent solid that are more than one step apart cross?
+pub(crate) fn bend_crosses(b: &bend::Bent) -> bool {
+    let m = Mesh { pos: b.pos.clone(), tris: b.tris.clone(), ..Mesh::new() };
+    let deep = 1e-6 * shade::scale_of(&m.pos);
+    crate::csg::parts_cross(&m, &|i, j| b.step[i].abs_diff(b.step[j]) > 1, deep)
+}
+
+/// The mesh `m` bent along `rail` (`realize.py::_bent`).
+fn bent(m: &Mesh, rail: &bend::Rail, at: f64) -> Result<Mesh, String> {
+    let b = bend::bend(&m.pos, &m.tris, &shade::corner_normals(m), rail, at)?;
+    if bend_crosses(&b) {
+        return Err("E-ARG: the path of this `bend` comes back to itself, and two parts of the solid cross \
+                    there. Move the path apart, or make the solid thinner"
+            .into());
+    }
+    let mut out = Mesh { pos: b.pos, tris: b.tris, ..Mesh::new() };
+    if !m.prov.is_empty() {
+        out.prov = b.from.iter().map(|&i| m.prov_of(i as usize)).collect();
+    }
+    // the texture space is that of the straight solid
+    let maps: Vec<Mat4> = out
+        .tris
+        .iter()
+        .zip(&b.from)
+        .map(|(t, &i)| {
+            let back = bend::affine(t.map(|v| out.pos[v as usize]), t.map(|v| b.straight[v as usize]));
+            m.tex_of(i as usize).matmul(&back)
+        })
+        .collect();
+    out.set_tex_maps(&maps);
+    for (t, n) in out.tris.iter().zip(&b.normals) {
+        out.field.push(t.map(|v| out.pos[v as usize]), *n);
+    }
+    Ok(out)
 }
 
 /// Extrude an OPEN path straight up (+Z) into a ruled wall Surface — no caps
@@ -1633,13 +1037,13 @@ fn is_closed_surface(m: &Mesh) -> bool {
 /// the first, which is exactly what merge-vertices does to the seam. A partial
 /// turn keeps `steps + 1` distinct rings and caps the two open ends when the
 /// meridian is a closed loop.
-fn bm_revolve(prof: Option<&Geo>, angle: f64, steps: usize) -> Result<Mesh, String> {
+fn bm_revolve(prof: Option<&Geo>, angle: f64, steps: impl Fn(f64, f64) -> usize) -> Result<Mesh, String> {
     // a FILLED region revolves as a solid: its boundary loop is the meridian.
     let (chain, chain_closed, sides) = match open_profile_points(prof) {
         Some(pc) => pc,
         None => {
             let region = match prof {
-                Some(g) => realize_in(g, &Mat4::IDENT)?,
+                Some(g) => detail::aside(|| realize_in(g, &Mat4::IDENT))?,
                 None => None,
             };
             let m = region.ok_or_else(|| "revolve: no profile".to_string())?;
@@ -1656,6 +1060,9 @@ fn bm_revolve(prof: Option<&Geo>, angle: f64, steps: usize) -> Result<Mesh, Stri
         return Err("revolve: meridian too short".into());
     }
     let full = (angle.abs() - 2.0 * core::f64::consts::PI).abs() < 1e-9;
+    // one count for the whole meridian, from its widest point
+    let widest = chain.iter().map(|p| libm::hypot(p[0], p[1])).fold(0.0, f64::max);
+    let steps = steps(widest, if full { core::f64::consts::TAU } else { angle });
     let nring = if full { steps } else { steps + 1 };
     let mut m = Mesh::new();
     // `use_merge_vertices`: a meridian point nearer the axis than the SCREW
@@ -1760,7 +1167,7 @@ fn bm_revolve(prof: Option<&Geo>, angle: f64, steps: usize) -> Result<Mesh, Stri
 /// Each loop comes with the outline tangents of its steps.
 fn profile_loops_3d(g: Option<&Geo>) -> Result<Vec<(Vec<Vec3>, Sides)>, String> {
     let Some(g) = g else { return Ok(Vec::new()) };
-    if let Ok(Some(m)) = realize_in(g, &Mat4::IDENT) {
+    if let Ok(Some(m)) = detail::aside(|| realize_in(g, &Mat4::IDENT)) {
         if !m.tris.is_empty() {
             return Ok(profile_loops(&m, unwrap_xf(g).0)
                 .into_iter()
@@ -1990,7 +1397,13 @@ fn rounded_region(g: &Geo, child: &Geo, mat: &Mat4) -> Result<Option<Mesh>, Stri
         })
     };
     let (pieces, _) = loft::rounded(g, true).ok_or(loft::NO_ROUND)?;
-    let steps: Vec<usize> = pieces.iter().map(|p| loft::region_steps(p, CYL_SEG)).collect();
+    let steps: Vec<usize> = pieces
+        .iter()
+        .map(|p| match p {
+            crate::geo::Piece::Arc { radius, .. } => loft::region_steps(p, detail::ring(*radius, CYL_SEG)),
+            _ => loft::region_steps(p, CYL_SEG),
+        })
+        .collect();
     let mut pts: Vec<Vec3> = vec![crate::curve::piece_point(&pieces[0], 0.0)];
     for (pc, &n) in pieces.iter().zip(&steps) {
         pts.extend(&crate::curve::sample_piece(pc, n)[1..]);
@@ -2019,7 +1432,7 @@ fn section_mesh(
     normal: Vec3,
     mat: &Mat4,
 ) -> Result<Option<Mesh>, String> {
-    let Some(m) = realize_in(solid, &Mat4::IDENT)? else { return Ok(None) };
+    let Some(m) = detail::aside(|| realize_in(solid, &Mat4::IDENT))? else { return Ok(None) };
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for p in &m.pos {
         for k in 0..3 {
@@ -2115,7 +1528,7 @@ pub(crate) fn bm_loft_n(curves: &[Vec<crate::geo::Piece>], ruled: bool, capped: 
 // --------------------------------------------------------------------------- //
 
 /// The world-space AABB of a realized mesh (`realize.py::_mesh_bbox`).
-fn mesh_bbox(m: &Mesh) -> Option<(Vec3, Vec3)> {
+pub(crate) fn mesh_bbox(m: &Mesh) -> Option<(Vec3, Vec3)> {
     if m.pos.is_empty() {
         return None;
     }
@@ -2216,6 +1629,65 @@ fn seeds3d(n: usize, seed: f64, dist: &str, lo: Vec3, hi: Vec3) -> Vec<Vec3> {
 /// an interior cut recedes by `gap/2` per side so the crack reads, and the
 /// outer surface — trimmed by the solid itself — stays untouched.
 fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
+    let Some((lo, hi)) = mesh_bbox(src) else {
+        return Ok(None);
+    };
+    let mut out = Mesh::new();
+    let mut any = false;
+    for cell in &fracture_cells(lo, hi, g)? {
+        if let Some(mut frag) = crate::csg::boolean(src, cell, "intersect")? {
+            if !frag.tris.is_empty() {
+                // each fragment reads the one field of the source, set below
+                frag.field = NormalField::default();
+                out.extend(&frag);
+                out.copies.push((out.copies.len() as u32, out.tris.len() as u32));
+                any = true;
+            }
+        }
+    }
+    out.field = src.field.clone();
+    Ok(if any { Some(out) } else { None })
+}
+
+/// Is the value the pieces of one `fracture`, moved or cut?
+fn holds_pieces(g: &Geo) -> bool {
+    match g {
+        Geo::Fracture { .. } => true,
+        Geo::Xf { child: Some(c), .. } => holds_pieces(c),
+        Geo::Weld { items, .. } | Geo::Group { items, .. } => matches!(&items[..], [one] if holds_pieces(one)),
+        Geo::Op { op, a: Some(a), .. } => op != "union" && holds_pieces(a),
+        _ => false,
+    }
+}
+
+/// A cut of the pieces of a `fracture` is the cut of each piece. With no `gap:` the pieces touch,
+/// and the f32 rounding makes them cross, so together they are no operand (AF-381).
+fn cut_each_piece(pieces: &Mesh, by: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
+    let mut out = Mesh::new();
+    let mut start = 0;
+    for &(_, end) in &pieces.copies {
+        let mut one = Mesh { field: pieces.field.clone(), ..Mesh::default() };
+        for t in start..end {
+            let ids = pieces.tris[t as usize].map(|v| one.vert(pieces.pos[v as usize]));
+            one.push_tri_from(ids, pieces, t as usize);
+        }
+        start = end;
+        one.mark_kernel_output(); // the kernel made each piece, and a pose keeps the exemption
+        if let Some(mut m) = crate::csg::boolean(&one, by, op)? {
+            if out.tris.is_empty() {
+                out.field = std::mem::take(&mut m.field);
+            }
+            m.field = NormalField::default();
+            out.extend(&m);
+            out.copies.push((out.copies.len() as u32, out.tris.len() as u32));
+        }
+    }
+    Ok((!out.tris.is_empty()).then_some(out))
+}
+
+/// The cells of the `Geo::Fracture` `g` over the box from `lo` to `hi`: convex solids that
+/// together cover the box, less the gap.
+pub(crate) fn fracture_cells(lo: Vec3, hi: Vec3, g: &Geo) -> Result<Vec<Mesh>, String> {
     let Geo::Fracture {
         dist,
         count,
@@ -2234,9 +1706,6 @@ fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
     // single-cap-at-the-end defect is fixed at the source) and the fracture
     // goldens are rebaked from the corrected cells. `fracture_probe::tie_down`
     // tiles its kerf-0 block exactly on both sides.
-    let Some((lo, hi)) = mesh_bbox(src) else {
-        return Ok(None);
-    };
     let half = gap * 0.5;
     let mut cells: Vec<Mesh> = Vec::new();
     if dist == "grid" {
@@ -2306,20 +1775,7 @@ fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
             }
         }
     }
-    let mut out = Mesh::new();
-    let mut any = false;
-    for cell in &cells {
-        if let Some(mut frag) = crate::csg::boolean(src, cell, "intersect")? {
-            if !frag.tris.is_empty() {
-                // each fragment reads the one field of the source, set below
-                frag.field = NormalField::default();
-                out.extend(&frag);
-                any = true;
-            }
-        }
-    }
-    out.field = src.field.clone();
-    Ok(if any { Some(out) } else { None })
+    Ok(cells)
 }
 
 // --------------------------------------------------------------------------- //
@@ -2367,44 +1823,6 @@ fn not_geometry(g: &Geo) -> String {
     }
 }
 
-/// The reference's type name for a geo node, the discriminant the provenance hash mixes
-/// (`crate::select`).
-pub(crate) fn geo_kind(g: &Geo) -> &'static str {
-    match g {
-        Geo::Mat4 { .. } => "Mat4",
-        Geo::Prim { .. } => "Prim",
-        Geo::Xf { .. } => "Xf",
-        Geo::Group { .. } => "Group",
-        Geo::Weld { .. } => "Weld",
-        Geo::Hull { .. } => "Hull",
-        Geo::Smin { .. } => "Smin",
-        Geo::Offset { .. } => "Offset",
-        Geo::Bevel { .. } => "Bevel",
-        Geo::Op { .. } => "Op",
-        Geo::Extrude { .. } => "Extrude",
-        Geo::Path { .. } => "Path",
-        Geo::Sweep { .. } => "Sweep",
-        Geo::Revolve { .. } => "Revolve",
-        Geo::Loft { .. } => "Loft",
-        Geo::LoftN { .. } => "LoftN",
-        Geo::Bridge { .. } => "Bridge",
-        Geo::Edges { .. } => "Edges",
-        Geo::Fracture { .. } => "Fracture",
-        Geo::Shell { .. } => "Shell",
-        Geo::MeshData { .. } => "MeshData",
-        Geo::MaterialDef { .. } => "MaterialDef",
-        Geo::TextureDef { .. } => "TextureDef",
-        Geo::TexOp { .. } => "TexOp",
-        Geo::Finish { .. } => "Finish",
-        Geo::SurfaceSel { .. } => "SurfaceSel",
-        Geo::SubSurf { .. } => "SubSurf",
-        Geo::SideRef { .. } => "SideRef",
-        Geo::Faces { .. } => "Faces",
-        Geo::Fill { .. } => "Fill",
-        Geo::Section { .. } => "Section",
-    }
-}
-
 /// Realize one Geo tree to a world-space triangle mesh.
 ///
 /// `Ok(None)` is the reference's "this node has no mesh of its own" — a bare
@@ -2415,8 +1833,8 @@ pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
 }
 
 /// Realize one OPERAND of a kernel boolean (coordinator ruling A,
-/// 2026-08-05, extended to `Group`). A weld or a raw-geo Group VALUE is a
-/// `_join` CONCATENATION, but the kernel's input gate refuses a
+/// 2026-08-05, extended to `Group`), and a `weld` alone. A raw-geo Group VALUE is a
+/// CONCATENATION, but the kernel's input gate refuses a
 /// self-overlapping or non-manifold concatenation, and the honest operand is
 /// the regularized union: when either flows into a boolean, this substitutes
 /// the kernel fold-union of the CONSTITUENTS — each one individually clean —
@@ -2435,7 +1853,7 @@ pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
 ///   (disjoint or cleanly-touching constituents) is used as-is;
 /// * an `Xf` chain is peeled with the same composition as the `Xf` arm, so
 ///   `weld(…) |> move(…)` is seen through.
-fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+pub(crate) fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     let mut out = realize_boolean_operand_dispatch(g, mat)?;
     if let Some(m) = out.as_mut() {
         m.tex_fill_unclaimed();
@@ -2639,15 +2057,6 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// axis, tilted out of the plane, or of another kind disqualifies the WHOLE
 /// group.
 ///
-/// **Why the standalone weld path does NOT get this recognition.**
-/// `realize_in`'s `Geo::Weld` arm is `_join` CONCATENATION parity with the
-/// reference (coordinator ruling, 2026-08-05): the reference's `_join` is
-/// `bpy.ops.object.join`, not a boolean, so overlapping leaves keep both shells
-/// and every graded metric reads the concatenation. A 2-D union there would move
-/// the volume by exactly the overlap, against the ε mesh-gate and the reference
-/// goldens. The recognition belongs ONLY where the group must become one clean
-/// kernel OPERAND.
-///
 /// **Provenance.** The route reproduces the fold path's answer by REGION rather
 /// than triangle for triangle, which no re-triangulation can do:
 ///
@@ -2665,10 +2074,12 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// run the 3-D fold unchanged.
 ///
 /// The height of the slab is a length of the group's frame, so a scale in `mat` moves the
-/// finished solid (see `realize_dispatch`).
+/// finished solid (see `realize_dispatch`). A mirror does too: it turns the outline round,
+/// and `solidify` lifts to the side that the outline faces.
 fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
-    if !keeps_lengths(mat) {
-        let mut m = compose_same_slab_group(items, &Mat4::IDENT)?;
+    if !keeps_lengths(mat) || mat.linear_det() < 0.0 {
+        let _frame = detail::frame(mat);
+        let mut m = detail::aside(|| compose_same_slab_group(items, &Mat4::IDENT))?;
         m.transform(mat);
         return Some(m);
     }
@@ -2691,7 +2102,7 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
     // the 2-D union, in the group's frame where the profiles are exact
     let mut sets: Vec<Vec<Vec<[f64; 2]>>> = Vec::with_capacity(leaves.len());
     for l in &leaves {
-        let loops = boundary_loops_of(&l.profile);
+        let loops = boundary_loops(&l.profile);
         if loops.is_empty() {
             return None;
         }
@@ -2847,7 +2258,7 @@ fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>,
         Geo::Weld { items, .. } => {
             // The r>0 (fillet) decision needs the fillet across the WHOLE fold,
             // nested welds included — `weld_leaves` is right for that, and it is
-            // the same query the concatenation leg (`realize_in`'s `Geo::Weld`
+            // the same query as the fillet leg (`realize_in`'s `Geo::Weld`
             // arm) runs.
             let mut all_leaves: Vec<&Geo> = Vec::new();
             let mut all_fillets: Vec<f64> = Vec::new();
@@ -3071,7 +2482,7 @@ fn holds_length(g: &Geo) -> bool {
 /// extraction of the whole tree of them ([`crate::sdf`]). It runs in the frame of the
 /// node, so a placement moves the mesh and does not make a new one.
 fn soft_mesh(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
-    let Some(f) = soft_of(g, &Mat4::IDENT)? else { return Ok(None) };
+    let Some(f) = detail::aside(|| soft_of(g, &Mat4::IDENT))? else { return Ok(None) };
     let mut m = crate::sdf::surface(&f);
     shade::crease(&mut m, 0);
     m.transform(mat);
@@ -3213,11 +2624,12 @@ fn soft_prim(kind: &str, params: &Value, mat: &Mat4) -> Option<crate::sdf::Soft>
 }
 
 fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let _frame = detail::frame(mat);
     // A length is a number of the frame of its node, so a scale above the node scales it.
     // The arms below apply it to vertices that `mat` already moved. That is the same thing
     // only when `mat` keeps every length.
     if holds_length(g) && !keeps_lengths(mat) {
-        let mut out = realize_dispatch(g, &Mat4::IDENT)?;
+        let mut out = detail::aside(|| realize_dispatch(g, &Mat4::IDENT))?;
         if let Some(m) = out.as_mut() {
             m.transform(mat);
         }
@@ -3300,7 +2712,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(Some(m))
         }
 
-        Geo::Sweep { profile, rail } => {
+        Geo::Sweep { profile, rail, law, up, start, end } => {
             // An `Edges` rail is a GROUP of rails (M2): the sweep maps over each
             // assembled polyline, so a twelve-edge wireframe stays twelve tubes.
             // `edges_paths` already bakes `mat` into world coordinates, so the
@@ -3313,7 +2725,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                     if pts.len() < 2 {
                         continue;
                     }
-                    let piece = bm_sweep(profile.as_deref(), &pts, &edge_sides(&pts), false)?;
+                    let piece = bm_sweep(profile.as_deref(), &pts, &edge_sides(&pts), (None, [None; 2]), false)?;
                     acc.extend(&piece);
                 }
                 return Ok(if acc.tris.is_empty() { None } else { Some(acc) });
@@ -3321,6 +2733,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             let (rail_pts, sides): (Vec<Vec3>, Sides) = match rail.as_deref() {
                 Some(r) => {
                     let (base, rmat) = unwrap_xf(r);
+                    let _frame = detail::frame(&mat.matmul(&rmat));
                     match base.and_then(path_points) {
                         Some(p) => {
                             let sides = chain_sides(base, &p, &rmat);
@@ -3333,7 +2746,11 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 }
                 None => Default::default(),
             };
-            let mut m = bm_sweep(profile.as_deref(), &rail_pts, &sides, true)?;
+            let mut m = if law.is_empty() {
+                bm_sweep(profile.as_deref(), &rail_pts, &sides, (*up, [*start, *end]), true)?
+            } else {
+                law_sweep(profile.as_deref(), &rail_pts, &sides, law, (*up, [*start, *end]))?
+            };
             m.transform(mat);
             Ok(Some(m))
         }
@@ -3360,10 +2777,15 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 Some(s) => Some(crate::edges::selector_segments(s, mat)?),
                 None => None,
             };
+            // the steps of a `bevel` are flat faces that the author counted
+            let steps = match *segments {
+                n if n > 1 && faces.is_none() => detail::round(*width, n as usize) as i64,
+                n => n,
+            };
             Ok(Some(crate::bevel::bevel(
                 &m,
                 *width,
-                *segments,
+                steps,
                 faces.is_some(),
                 picked.as_deref(),
                 &match sel.as_deref() {
@@ -3378,7 +2800,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         }
 
         Geo::Revolve { profile, angle, .. } => {
-            let mut m = bm_revolve(profile.as_deref(), *angle, CYL_SEG)?;
+            let mut m = bm_revolve(profile.as_deref(), *angle, |r, turn| detail::sector(r, turn, CYL_SEG))?;
             m.transform(mat);
             Ok(Some(m))
         }
@@ -3418,10 +2840,17 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 Some(g) => realize_boolean_operand(g, mat)?,
                 None => None,
             };
-            // the reference returns whichever operand exists on its own.
+            // An operand with no mesh is empty: `∅ ∖ x = ∅` and `x ∩ ∅ = ∅`. The evaluator sees only
+            // an `∅` in the text, and here is one that a boolean leaves.
             let (ma, mb) = match (ma, mb) {
                 (Some(x), Some(y)) => (x, y),
-                (x, y) => return Ok(x.or(y)),
+                (x, y) => {
+                    return Ok(match op.as_str() {
+                        "diff" => x,
+                        "intersect" => None,
+                        _ => x.or(y),
+                    })
+                }
             };
             if let Some(r) = crate::csg::planar_boolean(&ma, &mb, op) {
                 return r;
@@ -3434,6 +2863,9 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                     "'{op}' of non-coplanar planar surfaces — a planar 2-D boolean \
                      needs both surfaces in ONE plane"
                 ));
+            }
+            if op != "union" && !ma.copies.is_empty() && a.as_deref().is_some_and(holds_pieces) {
+                return cut_each_piece(&ma, &mb, op);
             }
             crate::csg::boolean(&ma, &mb, op)
         }
@@ -3487,6 +2919,14 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             };
             // `_shell` takes `abs(t)`: a wall has no direction to be negative in.
             Ok(c.map(|m| solidify(&m, thickness.abs(), true)))
+        }
+
+        Geo::Bend { child, at, .. } => {
+            let Some(child) = child.as_deref() else { return Ok(None) };
+            let Some(m) = detail::aside(|| realize_in(child, &Mat4::IDENT))? else { return Ok(None) };
+            let mut out = bent(&m, &bend::Rail::of(g)?, *at)?;
+            out.transform(mat);
+            Ok(Some(out))
         }
 
         Geo::Offset { child, distance } => {
@@ -3560,19 +3000,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 }
                 return Ok(Some(acc));
             }
-            // `_join` PARITY (coordinator ruling, 2026-08-05): the reference
-            // CONCATENATES the realized leaves — `_join` is `bpy.ops.object.
-            // join`, not a boolean — so overlapping operands keep both shells
-            // and the graded metrics (volume, probes) read the concatenation.
-            // A kernel union here can never match those goldens: weld_probe::
-            // loose measured the gap as EXACTLY the overlap volume. No kernel
-            // call at all: r == 0 returns the concatenation; r > 0 is the
-            // field of the leaves, which reads their union.
-            let mut base = objs.remove(0);
-            for m in &objs {
-                base.extend(m);
-            }
-            if r > 0.0 { soft_mesh(g, mat) } else { Ok(Some(base)) }
+            if r > 0.0 { soft_mesh(g, mat) } else { realize_boolean_operand(g, mat) }
         }
 
         Geo::Hull { items } => hull(items, mat),
@@ -3674,7 +3102,7 @@ fn hull(items: &[Geo], mat: &Mat4) -> Result<Option<Mesh>, String> {
     let (dim, size, n) = hull::span(pts);
     let mut m = Mesh::new();
     match dim {
-        0 | 1 => return Err(hull::NO_AREA.into()),
+        0 | 1 => return Err(crate::hull_points::NO_AREA.into()),
         2 => {
             let n = hull::front(n, mat);
             let ring: Vec<u32> = hull::outline(pts, n, size).into_iter().map(|p| m.vert(p)).collect();
@@ -3737,24 +3165,6 @@ fn edge_sides(pts: &[Vec3]) -> Sides {
     out
 }
 
-/// Give every `Path` of `g` the exact pieces that `curves` holds for its points.
-/// The wire carries `Path.pts` alone (`Geo::Path`), and the points do not say
-/// whether they sample a curve or are the corners of a polyline.
-fn attach_curves(g: &mut Geo, curves: &[Curve]) {
-    if let Geo::Path { pts, pieces, .. } = g {
-        if pieces.is_empty() {
-            let p = points(pts);
-            if let Some(c) = curves.iter().find(|c| c.pts == p) {
-                *pieces = c.pieces.clone();
-            }
-        }
-        return;
-    }
-    for c in g.children_mut() {
-        attach_curves(c, curves);
-    }
-}
-
 /// [`realize_value`], with the exact curves the part's paths sample
 /// (`PartNode::curves`).
 pub fn realize_part(v: &Value, curves: &[Curve]) -> Result<Option<Mesh>, String> {
@@ -3770,7 +3180,8 @@ pub struct Placed {
 /// The shape of a part and its place. Two parts with one [`ShapeOf::key`] have the same
 /// triangles, and `pose` moves the positions `pos` of the shape to the place.
 pub struct ShapeOf {
-    /// The number of `Xf` nodes above the shape, and the uniform scale inside it.
+    /// The number of `Xf` nodes above the shape, and the uniform scale inside it, which is
+    /// negative for a mirrored part ([`OwnFrame::inner`]).
     depth: usize,
     scale: f64,
     /// A proper rigid motion.
@@ -3799,7 +3210,12 @@ impl ShapeOf {
         let pos = self.pos.as_ref().filter(|_| self.placed_only)?;
         let (tex, tex_maps) = self.tex.clone();
         let own = Mesh { pos: pos.clone(), tris: mesh.tris.clone(), tex, tex_maps, ..Mesh::default() };
-        Some(own.texture_space().unwrap_or((own.pos, own.tris)))
+        let (mut pos, tris) = own.texture_space().unwrap_or((own.pos, own.tris));
+        if self.scale < 0.0 {
+            // the mirror is a placement: the texture rides the shape below it
+            pos.iter_mut().for_each(|p| p[0] = -p[0]);
+        }
+        Some((pos, tris))
     }
 }
 
@@ -3828,7 +3244,7 @@ pub fn realize_part_in(
     if v.is_null() {
         return Ok(None);
     }
-    let mut g: Geo = Geo::deserialize(v).map_err(|e| format!("geo decode: {e}"))?;
+    let mut g: Geo = crate::geo::decode(v).map_err(|e| format!("geo decode: {e}"))?;
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
@@ -3847,12 +3263,21 @@ pub fn realize_part_in(
             tex: Default::default(),
             placed_only: true,
         };
-        return Ok(mesh.map(|mesh| Placed { mesh, shape }));
+        return Ok(mesh.map(|mut mesh| {
+            mesh.detail = detail::current();
+            mesh.grain = crate::csg::grain();
+            Placed { mesh, shape }
+        }));
     };
     let wire = own.chain.iter().fold(v, |w, _| &w["child"]);
     let key = || shape_key(own.scale, wire, curves);
     let made = store(&key, &mut || with_part_ids(own.shape, || realize_in(own.shape, &own.inner())));
-    Ok(made?.map(|m| put(m, own)))
+    Ok(made?.map(|m| {
+        let mut placed = put(m, own);
+        placed.mesh.detail = detail::current();
+        placed.mesh.grain = crate::csg::grain();
+        placed
+    }))
 }
 
 /// Move the mesh of a shape to its place.
@@ -3934,12 +3359,17 @@ fn is_costly(g: &Geo) -> bool {
 /// and `Debug` writes the shortest decimal that reads back as the same `f64`, so two keys are
 /// equal only for equal inputs. `Value` has an `Eq` of its own, which calls 0.0 and -0.0
 /// equal and so cannot serve.
+#[inline(never)]
 pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
     let mut key = Vec::new();
     value_key(wire, &mut key);
     key.extend_from_slice(&scale.to_bits().to_le_bytes());
+    detail::key().iter().for_each(|k| key.extend_from_slice(&k.to_le_bytes()));
     if !curves.is_empty() {
         key.extend_from_slice(format!("{curves:?}").as_bytes());
+    }
+    if crate::csg::grain() {
+        key.extend_from_slice(b"grain");
     }
     key
 }
@@ -3978,7 +3408,9 @@ fn value_key(v: &Value, key: &mut Vec<u8>) {
     }
 }
 
-/// A part split into its shape and its place: `place = pose · scale·I`.
+/// A part split into its shape and its place: `place = pose · inner`, with `inner = s·I`,
+/// or `diag(-s, s, s)` for a mirrored part, whose `scale` is `-s`. So `pose` is a proper
+/// motion, and the mirrored copies of one shape have one key and one mesh.
 struct OwnFrame<'a> {
     /// Each `Xf` of the outer chain: the node, the matrix above it, its own matrix and
     /// its placement mark.
@@ -3989,19 +3421,18 @@ struct OwnFrame<'a> {
 }
 
 impl OwnFrame<'_> {
-    /// `s·I`, the matrix that the shape realizes under.
+    /// The matrix that the shape realizes under.
     fn inner(&self) -> Mat4 {
         if self.scale == 1.0 {
             Mat4::IDENT
         } else {
-            Mat4::scale([self.scale; 3])
+            Mat4::scale([self.scale, self.scale.abs(), self.scale.abs()])
         }
     }
 }
 
 /// Split a part, or an item of a group under `mat`, or `None` when it realizes in place:
-/// no `Xf` on the outside, a place that is not a proper similarity (a mirror, an uneven
-/// scale), or an SDF below. The grid of the SDF mesher stands in the frame that it runs
+/// no `Xf` on the outside, a place that is not a similarity (an uneven scale), or an SDF below. The grid of the SDF mesher stands in the frame that it runs
 /// in, so its mesh is not a function of the shape alone.
 fn own_frame<'a>(g: &'a Geo, mat: &Mat4) -> Option<OwnFrame<'a>> {
     let mut chain = Vec::new();
@@ -4016,9 +3447,11 @@ fn own_frame<'a>(g: &'a Geo, mat: &Mat4) -> Option<OwnFrame<'a>> {
     if chain.is_empty() || meshes_sdf(shape) {
         return None;
     }
-    let scale = similarity(&at).filter(|_| at.linear_det() > 0.0)?;
-    let pose = if scale == 1.0 { at } else { at.matmul(&Mat4::scale([1.0 / scale; 3])) };
-    Some(OwnFrame { chain, shape, scale, pose })
+    let size = similarity(&at)?;
+    let scale = if at.linear_det() < 0.0 { -size } else { size };
+    let own = OwnFrame { chain, shape, scale, pose: Mat4::IDENT };
+    let pose = if scale == 1.0 { at } else { at.matmul(&own.inner().inverse()) };
+    Some(OwnFrame { pose, ..own })
 }
 
 /// Can the SDF mesher run in this shape? These are the arms of `realize_dispatch` that
@@ -4059,10 +3492,10 @@ pub fn sample_pieces(pieces: &[Piece]) -> Vec<Vec3> {
 /// The polyline law stays the runtime ANIMATION contract (`rigmath_golden`);
 /// this is the rest-bake law. RESEARCH.md carries the entry.
 fn rest_joint_local(j: &crate::rigmath::Joint) -> Mat4 {
-    use crate::rigmath::{quat_to_mat4, track_z_y, JointKind};
+    use crate::rigmath::{travel_frame, JointKind};
     match j.kind {
         JointKind::Travel => {
-            Mat4::translate(j.pivot).matmul(&quat_to_mat4(track_z_y(j.axis)))
+            Mat4::translate(j.pivot).matmul(&travel_frame(j.rail_turn, j.axis))
         }
         _ => crate::rigmath::joint_local(j, j.rest),
     }
@@ -4132,6 +3565,40 @@ pub fn rest_part_worlds(
     out
 }
 
+/// The place of each part at rest, by the part id. A part that no joint owns has no entry.
+pub(crate) fn rest_worlds(ir: &crate::ir::AssetIR) -> std::collections::HashMap<String, crate::mat4::Mat4> {
+    use crate::rigmath::{Joint, JointKind};
+
+    let joints: Vec<Joint> = ir
+        .joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect();
+    let owner: std::collections::HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
+        .collect();
+    rest_part_worlds(&joints, &owner)
+}
+
+pub(crate) fn vec3_or_zero(v: &[f64]) -> Vec3 {
+    [
+        v.first().copied().unwrap_or(0.0),
+        v.get(1).copied().unwrap_or(0.0),
+        v.get(2).copied().unwrap_or(0.0),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4194,7 +3661,7 @@ mod tests {
         }
     }
 
-    /// A mirror, an uneven scale and an SDF realize in place, so the place is in the key.
+    /// An uneven scale and an SDF realize in place, so the place is in the key.
     #[test]
     fn a_place_that_is_no_rigid_move_stays_in_the_key() {
         let two = |shape: &str, place: &str| {
@@ -4207,7 +3674,7 @@ mod tests {
         assert!(!two(box_, "scale((1, 2, 1))"));
         assert!(!two(box_, "scale(2)"), "the scale is in the key");
         assert!(!two("(cube(0.2) |> offset(0.02))", "move((1, 0, 0))"));
-        assert!(own_frame_of_mirror().is_none());
+        assert_eq!(own_frame_of_mirror(), Some(-1.0), "a mirror is in the key");
     }
 
     fn own_frame_of_mirror() -> Option<f64> {
@@ -4219,6 +3686,30 @@ mod tests {
             place: false,
         };
         own_frame(&g, &Mat4::IDENT).map(|o| o.scale)
+    }
+
+    /// Mirrored copies of one shape have one key and one triangle list, and each is a solid
+    /// that faces out, at the place that the matrices say.
+    #[test]
+    fn mirrored_copies_share_a_shape() {
+        let one = "(cube(0.2) ∖ (cyl(0.05, 1) |> move((0.04, 0.02, 0))))";
+        let src = format!(
+            "x = shape {{\n  part a = {one}\n  part b = {one} |> scale((1, -1, 1)) |> move((1, 0, 0))\n  \
+             part c = {one} |> move((0.3, 0, 0)) |> scale((-1, 1, 1)) |> rotate(0.7, (0, 0, 1), about: origin)\n}}\n"
+        );
+        let (k, m) = shapes(&src);
+        assert!(k[1] == k[2] && k[0] != k[1]);
+        assert_eq!(m[1].tris, m[2].tris);
+        let mean = |m: &Mesh, f: &dyn Fn(&Vec3) -> f64| m.pos.iter().map(f).sum::<f64>() / m.pos.len() as f64;
+        let (x, y) = (mean(&m[0], &|p| p[0]), mean(&m[0], &|p| p[1]));
+        assert!((mean(&m[1], &|p| p[0]) - (1.0 + x)).abs() < 1e-3 && (mean(&m[1], &|p| p[1]) + y).abs() < 1e-3);
+        let (s, c) = 0.7f64.sin_cos();
+        let (u, v) = (-(x + 0.3), y);
+        assert!((mean(&m[2], &|p| p[0]) - (c * u - s * v)).abs() < 1e-3);
+        assert!((mean(&m[2], &|p| p[1]) - (s * u + c * v)).abs() < 1e-3);
+        for t in &m {
+            assert!((t.signed_volume() - m[0].signed_volume()).abs() < 1e-7);
+        }
     }
 
     /// Two parts that meet in one plane agree on it, though one of them moved there: the
@@ -4314,7 +3805,7 @@ mod tests {
             pieces: Vec::new(),
             seg: None,
         };
-        let m = bm_revolve(Some(&prof), 2.0 * core::f64::consts::PI, 4).expect("revolve");
+        let m = bm_revolve(Some(&prof), 2.0 * core::f64::consts::PI, |_, _| 4).expect("revolve");
         assert_eq!(m.pos.len(), 10, "vertices");
         assert_eq!(m.tris.len(), 16, "triangles");
         let poles: Vec<Vec3> = m.pos.iter().copied().filter(|p| p[0] == 0.0 && p[1] == 0.0).collect();
@@ -4328,10 +3819,10 @@ mod tests {
             pieces: Vec::new(),
             seg: None,
         };
-        let m = bm_revolve(Some(&near(0.0099)), 2.0 * core::f64::consts::PI, 48).expect("revolve");
+        let m = bm_revolve(Some(&near(0.0099)), 2.0 * core::f64::consts::PI, |_, _| 48).expect("revolve");
         assert_eq!(m.pos.len(), 49);
         assert_eq!(m.pos[0], [0.0, 0.0, 0.0]);
-        let m = bm_revolve(Some(&near(0.0101)), 2.0 * core::f64::consts::PI, 48).expect("revolve");
+        let m = bm_revolve(Some(&near(0.0101)), 2.0 * core::f64::consts::PI, |_, _| 48).expect("revolve");
         assert_eq!(m.pos.len(), 96);
     }
 
@@ -4349,7 +3840,7 @@ mod tests {
         let tau = 2.0 * core::f64::consts::PI;
         for pts in [up, down] {
             for angle in [tau, -tau] {
-                let m = bm_revolve(Some(&loop_pts(pts.clone())), angle, 48).expect("revolve");
+                let m = bm_revolve(Some(&loop_pts(pts.clone())), angle, |_, _| 48).expect("revolve");
                 assert!(is_closed_surface(&m));
                 let v = m.signed_volume();
                 // a 48-gon cylinder of radius 1 and height 1
@@ -4361,7 +3852,7 @@ mod tests {
         // +X, where `θ̂ = +Y`, so an upward meridian faces +X (outward) and a
         // downward meridian faces -X (inward).
         let radial_front = |pts: serde_json::Value, angle: f64| {
-            let m = bm_revolve(Some(&loop_pts(pts)), angle, 48).expect("revolve");
+            let m = bm_revolve(Some(&loop_pts(pts)), angle, |_, _| 48).expect("revolve");
             assert!(!is_closed_surface(&m));
             let (mut sum, mut n) = (0i64, 0i64);
             for t in &m.tris {
@@ -4508,7 +3999,7 @@ mod tests {
 
     /// `bm_sweep` along the polyline `rail`.
     fn swept(prof: Option<&Geo>, rail: &[Vec3], check: bool) -> Result<Mesh, String> {
-        bm_sweep(prof, rail, &shade::path_sides(&[], rail), check)
+        bm_sweep(prof, rail, &shade::path_sides(&[], rail), (None, [None; 2]), check)
     }
 
     /// A rail arc of radius `rho`, sampled `n+1` times over a quarter turn in
@@ -4538,6 +4029,100 @@ mod tests {
 
         // An `Edges` rail takes the same tight bend and is EXEMPT by construction.
         assert!(swept(Some(&prof), &arc_rail(0.002, 16), false).is_ok());
+    }
+
+    /// The walls at a sharp corner of a closed rail touch, and a touch is no fold (AF-513). The
+    /// tolerance for it stands only while the mesh is watertight, which the operand gate proves:
+    /// rounded to f32, each edge has its opposite.
+    #[test]
+    fn a_thin_tube_around_a_closed_rail_with_sharp_corners_is_watertight() {
+        let rails: [&[[f64; 2]]; 5] = [
+            &[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            &[[0.0, 0.0], [1.0, 0.0], [1.0, 0.5]],
+            &[[0.0, 0.0], [0.71, 0.0], [0.33, 0.47]],
+            &[[0.0, 0.0], [0.9, 0.0], [0.9, 0.4], [0.0, 0.4]],
+            &[[0.0, 0.0], [0.37, 0.0], [0.0, 0.94]],
+        ];
+        for rail in rails {
+            each_closed_rail(rail, |pts| {
+                for r in [0.0001, 0.002] {
+                    let tube = swept(Some(&disc_at(r, 0.0)), pts, true).unwrap_or_else(|e| panic!("{pts:?}, {r}: {e}"));
+                    assert!(crate::csg::operand_passes_gate(&tube), "{pts:?}, {r}: the tube is open");
+                }
+            });
+        }
+    }
+
+    /// The tolerance does not let a real fold through. At the inward corner of this rail the walls
+    /// cross to 3 % of the radius, at each radius, and the sweep refuses them.
+    #[test]
+    fn a_thin_tube_that_crosses_itself_at_an_inward_corner_is_refused() {
+        each_closed_rail(&[[0.0, 0.0], [0.83, 0.0], [0.83, 0.56], [0.4, 0.3]], |pts| {
+            for r in [0.0001, 0.002, 0.01] {
+                let err = swept(Some(&disc_at(r, 0.0)), pts, true).unwrap_err();
+                assert!(err.contains("folds through itself"), "{pts:?}, {r}: {err}");
+            }
+        });
+    }
+
+    /// Call `f` with the closed rail through `corners`, in four planes and from each start corner.
+    fn each_closed_rail(corners: &[[f64; 2]], f: impl Fn(&[Vec3])) {
+        let planes: [fn([f64; 2]) -> Vec3; 4] =
+            [|p| [p[0], p[1], 0.0], |p| [0.0, p[0], p[1]], |p| [p[0], 0.0, p[1]], |p| [p[0], p[1], 0.5 * p[0]]];
+        for plane in planes {
+            for start in 0..corners.len() {
+                let pts: Vec<Vec3> = (0..=corners.len()).map(|i| plane(corners[(start + i) % corners.len()])).collect();
+                f(&pts);
+            }
+        }
+    }
+
+    /// Six times the volume of a closed mesh.
+    fn volume6(m: &Mesh) -> f64 {
+        m.tris.iter().map(|t| t.map(|v| m.pos[v as usize])).map(|[a, b, c]| dot(a, cross(b, c))).sum()
+    }
+
+    /// A tube of a coil or a knot that runs into itself is the region that it covers: one watertight
+    /// solid, with the volume of the overlap counted one time.
+    #[test]
+    fn a_tube_that_runs_into_itself_far_along_the_rail_is_one_solid() {
+        let turn = |i: usize, n: usize| core::f64::consts::TAU * i as f64 / n as f64;
+        let coil = |pitch: f64| -> Vec<Vec3> {
+            (0..=90).map(|i| (turn(i, 30), i as f64 / 30.0)).map(|(a, t)| [0.3 * a.cos(), 0.3 * a.sin(), pitch * t]).collect()
+        };
+        let mut knot: Vec<Vec3> = (0..60)
+            .map(|i| turn(i, 60))
+            .map(|a| [a.sin() + 2.0 * (2.0 * a).sin(), a.cos() - 2.0 * (2.0 * a).cos(), -0.6 * (3.0 * a).sin()])
+            .map(|p| muls(p, 0.12))
+            .collect();
+        knot.push(knot[0]);
+        let flat = [[0.0; 3], [0.8, 0.0, 0.0], [0.8, 0.6, 0.0], [0.3, 0.6, 0.0], [0.3, -0.4, 0.01]];
+        for (name, rail, r) in [("coil", &coil(0.07)[..], 0.05), ("knot", &knot, 0.06), ("flat", &flat, 0.05)] {
+            let prof = disc_at(r, 0.0);
+            let m = swept(Some(&prof), rail, true).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(crate::csg::operand_passes_gate(&m), "{name}: the tube is open");
+            // the plain loft counts the overlap two times
+            let plain = swept(Some(&prof), rail, false).unwrap();
+            assert!(volume6(&m) > 0.5 * volume6(&plain) && volume6(&m) < 0.995 * volume6(&plain), "{name}");
+        }
+        // turns that do not meet keep the plain loft
+        let prof = disc_at(0.03, 0.0);
+        let (m, plain) = (swept(Some(&prof), &coil(0.07), true).unwrap(), swept(Some(&prof), &coil(0.07), false).unwrap());
+        assert_eq!((m.pos, m.tris), (plain.pos, plain.tris));
+    }
+
+    /// A hollow pipe around a closed rail has no cap, and the wall of its hole still faces the hole.
+    #[test]
+    fn a_closed_hollow_pipe_keeps_its_hole() {
+        let ring: Vec<Vec3> = (0..=64)
+            .map(|i| core::f64::consts::TAU * f64::from(i % 64) / 64.0)
+            .map(|a| [0.3 * a.cos(), 0.3 * a.sin(), 0.0])
+            .collect();
+        let tube = |p: Geo| volume6(&swept(Some(&p), &ring, true).unwrap());
+        let params = serde_json::json!({ "inner": 0.03, "outer": 0.05 });
+        let pipe = Geo::Prim { kind: "annulus".into(), params, x: None };
+        let want = tube(disc_at(0.05, 0.0)) - tube(disc_at(0.03, 0.0));
+        assert!((tube(pipe) / want - 1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -4922,6 +4507,20 @@ mod tests {
         assert!(m.signed_volume() > 4.0e-5, "hub ∪ blades: {}", m.signed_volume());
     }
 
+    /// A mirror across the axis of the slab turns each outline round. The solid stays on its
+    /// own side of the plane.
+    #[test]
+    fn a_mirrored_same_slab_group_stays_on_its_side() {
+        let blades = weld_of(&[blade_leaf(0.0), blade_leaf(120.0)]);
+        let span = |mat: &Mat4| {
+            let m = realize_boolean_operand(&blades, mat).expect("realizes").expect("non-empty");
+            assert!(m.signed_volume() > 0.0);
+            let z = m.pos.iter().map(|p| p[2]);
+            (z.clone().fold(f64::INFINITY, f64::min), z.fold(f64::NEG_INFINITY, f64::max))
+        };
+        assert_eq!(span(&Mat4::IDENT), span(&Mat4::scale([1.0, -1.0, 1.0])));
+    }
+
     /// The recognition NEGATIVE: one leaf moved along the extrusion axis leaves
     /// the shared slab, so the group is not recognized and the 3-D fold runs
     /// unchanged. The moved leaf also breaks the coincident coplanar seam, so
@@ -5013,6 +4612,26 @@ mod tests {
     /// `M·P·N·Q·q` with `P` and `Q` marked: every vertex reads
     /// `p_tex = M·N·q`. The modelling matrices stay, inside and outside the
     /// placements, and both placements drop out.
+    #[test]
+    fn a_copy_of_a_mesh_with_a_map_for_each_triangle_keeps_each_map() {
+        let n = 3 * crate::mesh::TEX_SHORT;
+        let mut one = Mesh { pos: vec![[0.0; 3]; 3], tris: vec![[0, 1, 2]; n], ..Mesh::default() };
+        let maps: Vec<Mat4> = (1..=n).map(|i| Mat4::translate([i as f64, 0.0, 0.0])).collect();
+        one.set_tex_maps(&maps);
+        let mut all = Mesh::default();
+        for _ in 0..3 {
+            all.extend(&one);
+        }
+        assert!((0..3 * n).all(|i| all.tex_of(i) == maps[i % n]));
+        assert!(all.tex_maps.len() == n + 1, "no map stands in the table two times");
+        // a placement moves each map, and the next copy is found at its new place
+        all.compose_tex(&maps[0]);
+        let before = all.tex_maps.len();
+        let moved = all.clone();
+        all.extend(&moved);
+        assert!(all.tex_maps.len() == before && (0..6 * n).all(|i| all.tex_of(i) == moved.tex_of(i % (3 * n))));
+    }
+
     #[test]
     fn nested_placements_drop_out_of_the_texture_space() {
         let m = Mat4::rot('z', 0.3).matmul(&Mat4::scale([2.0, 1.0, 1.0]));

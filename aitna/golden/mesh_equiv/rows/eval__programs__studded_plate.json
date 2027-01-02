@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:61e3419054d252f011871cac609ad44dd11a629ef12ecbb0f707fee65d9c76f6",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "61e3419054d252f011871cac609ad44dd11a629ef12ecbb0f707fee65d9c76f6",
+  "rel": "aitna/eval/programs/studded_plate.aitna"
+}

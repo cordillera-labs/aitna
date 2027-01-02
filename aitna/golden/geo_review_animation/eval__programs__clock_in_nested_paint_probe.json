@@ -1,0 +1,82 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "one__cup",
+        "one__light__bulb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "row__0__cup",
+        "row__0__light__bulb",
+        "row__1__cup",
+        "row__1__light__bulb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "one__cup",
+          "one__light__bulb",
+          0.015
+        ]
+      ],
+      "parts": [
+        "one__cup",
+        "one__light__bulb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "row__0__cup",
+          "row__0__light__bulb",
+          0.015
+        ]
+      ],
+      "parts": [
+        "row__0__cup",
+        "row__0__light__bulb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "row__1__cup",
+          "row__1__light__bulb",
+          0.015
+        ]
+      ],
+      "parts": [
+        "row__1__cup",
+        "row__1__light__bulb"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "one__cup",
+    "one__light__bulb",
+    "row__0__cup",
+    "row__0__light__bulb",
+    "row__1__cup",
+    "row__1__light__bulb"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/clock_in_nested_paint_probe.aitna",
+  "shape": "clock_in_nested_paint_probe",
+  "tier": "animation"
+}

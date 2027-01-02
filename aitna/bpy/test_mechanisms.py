@@ -156,8 +156,7 @@ def poses(sd):
     params = E.shape_params(sd, Rnd.PROGRAM, Rnd.BASE_DIR)
     box = [(k, *map(float, d["domain"])) for k, d in params.items()]
     fractions = list(itertools.product((0.0, 1.0), repeat=len(box)))
-    fractions += [[(i + 1) * (k + 1) * 0.6180339887 % 1 for k in range(len(box))]
-                  for i in range(SAMPLES)]
+    fractions += [rigmath.spread(i, len(box)) for i in range(SAMPLES)]
     out = [({}, E.dof_values(sd, {}, Rnd.PROGRAM, Rnd.BASE_DIR))]
     for frac in fractions:
         at = {k: lo + (hi - lo) * x for (k, lo, hi), x in zip(box, frac)}

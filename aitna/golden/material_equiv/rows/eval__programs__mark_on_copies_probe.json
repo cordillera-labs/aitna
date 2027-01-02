@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:1e9c6397d9b98ee3326f2028257f8535942b72935ad39776c2f349597fb11c69",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "1e9c6397d9b98ee3326f2028257f8535942b72935ad39776c2f349597fb11c69",
+  "rel": "aitna/eval/programs/mark_on_copies_probe.aitna"
+}

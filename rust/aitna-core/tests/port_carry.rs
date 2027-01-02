@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use aitna_core::ast::StmtKind;
 use aitna_core::compile::compile_static;
+use aitna_core::realize::realize_part;
 
 const SRC: &str = "\
 link = shape {
@@ -73,4 +74,41 @@ fn a_member_rides_the_joint_that_moves_its_port() {
     // a joint on a whole assembly, with no port in play
     assert_eq!(parent("crane::swing"), some("slew"), "the assembly's own joints ride it");
     assert_eq!(owner("crane::base"), some("slew"));
+}
+
+/// A FACE CARRIES A LAYOUT (section 5): the seat of the host and the same place typed in its own
+/// geometry give one model. The corpus asset `layout_carry_probe` holds the kinds of host.
+#[test]
+fn a_layout_goes_where_the_seat_of_its_host_goes() {
+    let boxes = |host: &str, seat: &str| {
+        let src = format!(
+            "t = shape {{
+  part bus = cube(0.4)
+  part panel = {host}
+  surface front = planar(normal: (0, 1, 0)) on panel
+  part cells = grid(rows: 2, cols: 3, gap: (0.1, 0.1)) on front of {{ cube((0.06, 0.06, 0.01)) }}
+  part dots = linear(count: 2, gap: 0.02) on (planar(normal: (0, 1, 0)) on cells) of {{ cube(0.004) }}
+  {seat}
+}}"
+        );
+        let prog = aitna_core::parse(&src).expect("the source parses");
+        let StmtKind::Shape { body, .. } = &prog[0].kind else { panic!("a shape") };
+        let ir = compile_static("t", body, &src, None, &BTreeMap::new(), &prog).expect("it compiles");
+        ["panel", "cells", "dots"].map(|id| {
+            let part = ir.parts.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("part {id}"));
+            let mesh = realize_part(&part.geo, &part.curves).expect("it builds").expect("a mesh");
+            [0, 1, 2].map(|k| {
+                let at = || mesh.pos.iter().map(|p| p[k]);
+                (at().fold(f64::INFINITY, f64::min), at().fold(f64::NEG_INFINITY, f64::max))
+            })
+        })
+    };
+    let typed = boxes("cube((0.7, 0.04, 0.36)) |> move((0.55, 0, 0))", "");
+    let seated = boxes(
+        "cube((0.7, 0.04, 0.36))",
+        "attach panel to:((planar(normal: (1, 0, 0)) on bus) @ center) by:(planar(normal: (-1, 0, 0)) on panel)",
+    );
+    for (a, b) in typed.iter().flatten().zip(seated.iter().flatten()) {
+        assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9, "{typed:?}\n{seated:?}");
+    }
 }

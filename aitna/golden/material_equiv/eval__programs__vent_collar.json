@@ -8,7 +8,7 @@
         {
           "area": 1.65615735,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "cast_iron",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -31,9 +31,9 @@
     "bolts": {
       "slots": [
         {
-          "area": 0.0776978444,
+          "area": 0.0776978401,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "bolt_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -51,14 +51,14 @@
           }
         }
       ],
-      "total_area": 0.0776978444
+      "total_area": 0.0776978401
     },
     "fins": {
       "slots": [
         {
           "area": 0.108000006,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "fin_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

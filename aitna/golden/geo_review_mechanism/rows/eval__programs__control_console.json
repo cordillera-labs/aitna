@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:af16188815cbe45a8e9bdc998309dcedf0ace858d20d1c1d5867fcd2d0c61832",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "af16188815cbe45a8e9bdc998309dcedf0ace858d20d1c1d5867fcd2d0c61832",
+  "rel": "aitna/eval/programs/control_console.aitna"
+}

@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:efe887410529d04380c536409e4f40e5246e0405b10ddb5dcc4af8aff6c8e6ba",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "efe887410529d04380c536409e4f40e5246e0405b10ddb5dcc4af8aff6c8e6ba",
+  "rel": "aitna/eval/programs/two_arm_sweep.aitna"
+}

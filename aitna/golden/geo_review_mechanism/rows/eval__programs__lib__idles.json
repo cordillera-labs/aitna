@@ -1,0 +1,9 @@
+{
+  "baked": "c80f2a8e06b9a2b6:7a9eb88066083aff8984c871ac267c5297ea1590786aa5e8a62ddd5433f61eca",
+  "in": [
+    "assets",
+    "no_shape"
+  ],
+  "input_hash": "7a9eb88066083aff8984c871ac267c5297ea1590786aa5e8a62ddd5433f61eca",
+  "rel": "aitna/eval/programs/lib/idles.aitna"
+}

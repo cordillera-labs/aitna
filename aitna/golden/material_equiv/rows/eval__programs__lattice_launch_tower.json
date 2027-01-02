@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:111ac20f2233f56bb82080b081b7ebc6aa49393c3c00109dcb3697c7df913be7",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "111ac20f2233f56bb82080b081b7ebc6aa49393c3c00109dcb3697c7df913be7",
+  "rel": "aitna/eval/programs/lattice_launch_tower.aitna"
+}

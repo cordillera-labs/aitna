@@ -1,0 +1,4 @@
+s = shape {
+  param x: RATIO in 0..2 = 1
+  part b = cube(1 + x)
+}

@@ -1,12 +1,13 @@
 [package]
 name = "aitna-core"
-version = "0.3.0"
+version = "0.4.0"
 description = "Rust reference core for the Aitna language: lexer + frozen-grammar PEG parser."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
+aitna-measure = { path = "../aitna-measure" }
 # libm is REQUIRED: it is the ONE normative implementation of the transcendental
 # functions the geometry uses (DECISIONS, ruling Q-e). `f64::sin` and its
 # siblings call the PLATFORM libm, which differs between glibc, musl and the

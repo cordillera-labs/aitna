@@ -28,7 +28,7 @@
         {
           "area": 0.289999999,
           "area_fraction": 0.537037037,
-          "name": "aitna_finish",
+          "name": "tile_edge",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.25,
           "area_fraction": 0.462962963,
-          "name": "aitna_finish.002",
+          "name": "checker_surface",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

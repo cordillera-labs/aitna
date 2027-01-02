@@ -137,9 +137,8 @@ ASSETS = [
     # GRANDCHILD (depth-2 nested instance) finish propagation —
     # `nested_finish_probe → bracket → bolt`, `finish` at every level. A sub-shape
     # contributes its OWN propagated finishes FIRST and then the set IT harvested
-    # (`_eval_subshape_value:2588-2598`), so `arm::stud::dome` reaches the top wire
-    # keeping BOTH `::` while the part it paints is flattened (`arm::stud__dome`) —
-    # they line up under `flat_name`. `bracket`'s `finish all` is ONE statement that
+    # (`_eval_subshape_value:2588-2598`). Each target on the wire is the id of the part
+    # that it paints, `arm::stud__dome` (AF-431). `bracket`'s `finish all` is ONE statement that
     # expands to three entries, pinning that the harvested/own split is measured on
     # the statement count. `wings` runs the same harvest through a `mirror` copy.
     (
@@ -222,7 +221,7 @@ ASSETS = [
     # metric=false, PERIODIC-v), reached BOTH directly (`sweep(...)` Surface) and via
     # the `tubular on` selector. Ports CPython `vector_norm` for every `math.dist`
     # (`seglen`/`per`/`_closed_loop`) + `neumaier_sum` for the `sum()` reductions;
-    # naive `_len` (sqrt·dot) stays on `_section_frames`/`_profile_width`.
+    # naive `_len` (sqrt·dot) stays on `_section_frames`.
     (
         "aitna/eval/programs/sweep_ribbon_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__sweep_ribbon_probe.aitna",
@@ -731,6 +730,19 @@ ASSETS = [
         "aitna/eval/programs/dist_mark_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__dist_mark_probe.aitna",
     ),
+    # A mark of any flat shape (§3.9): regions with holes and curves as reliefs and as
+    # decals, alone and in layouts, on a flat face and on a wall. The `loops` of a decal are
+    # on the wire, so both kernels must build the same outline bit for bit.
+    (
+        "aitna/eval/programs/mark_shapes.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__mark_shapes.aitna",
+    ),
+    # A mark on a cone and on a sphere (§3.9, the sticker): the geodesic map is on the wire as
+    # the vertices of a relief and as the `sticker` of a decal, so both kernels must agree on it.
+    (
+        "aitna/eval/programs/sticker_marks.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__sticker_marks.aitna",
+    ),
     # A mark stands UPRIGHT (§3.9): four picture decals on the +Y wall, where the chart runs
     # down. Each has `tv = +Z`. With the axes of the chart the warning signs hung upside down.
     (
@@ -778,7 +790,7 @@ ASSETS = [
     # `attach_probe`: the SMOKE gate — two direct parts, one seat, `to:<anchor-
     # name>`. No `by:`, so `_frame_inv(source)` is a literal identity and the
     # whole seat is `_frame_mat(target)`: a readable-by-hand Mat4 that pins
-    # `_make_frame`'s STRICT `abs(n[2]) < 0.9` transverse pick (right=(0,-1,0),
+    # the basis of the anchor, a +Z normal with `up: (1, 0, 0)` (right=(0,-1,0),
     # up=(1,0,-0.0)) AND the fact that the product is really formed — up's `-0.0`
     # washes to `+0.0` in the matmul, which short-cutting to `_frame_mat` misses.
     # The unseated `base` must reach the wire un-wrapped (no `Xf`).
@@ -836,6 +848,12 @@ ASSETS = [
     (
         "aitna/assets/lib/port_carry_probe.aitna",
         "rust/aitna-core/tests/corpus/assets__lib__port_carry_probe.aitna",
+    ),
+    # `layout_carry_probe`: A FACE CARRIES A LAYOUT (opsem section 5) — a layout on a face
+    # of a seated part takes the seat of that part. One layout for each kind of host.
+    (
+        "aitna/assets/lib/layout_carry_probe.aitna",
+        "rust/aitna-core/tests/corpus/assets__lib__layout_carry_probe.aitna",
     ),
     # `bare_seat_probe`: THE ONE SEATING LAW (DECISIONS.md, 2026-08-01) — a BARE
     # `joint … to:<Frame>` seats its subject exactly as `attach … to:<Frame>`
@@ -923,6 +941,41 @@ ASSETS = [
         "aitna/eval/programs/parts_drawer.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__parts_drawer.aitna",
         "parts_drawer",
+    ),
+    # The key `clip` of a channel: absent for a line outside the clips.
+    (
+        "aitna/eval/programs/clip_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__clip_probe.aitna",
+        "clip_probe",
+    ),
+    (
+        "aitna/eval/programs/rangeset_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__rangeset_probe.aitna",
+        "rangeset_probe",
+    ),
+    # The key `loadouts`: a number, an angle, a constant with a name, and two kinds of option.
+    (
+        "aitna/eval/programs/loadout_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__loadout_probe.aitna",
+        "loadout_probe",
+    ),
+    # The key `steps` of a channel: the line that a `sequence` makes for one joint.
+    (
+        "aitna/eval/programs/landing_gear.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__landing_gear.aitna",
+        "landing_gear",
+    ),
+    # `length(path)`: each kind of piece, a scaled one, and the edges of a solid.
+    (
+        "aitna/eval/programs/length_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__length_probe.aitna",
+        "length_probe",
+    ),
+    # `bend(along: path)`: the node `Bend`, with its pieces, and with `up:`.
+    (
+        "aitna/eval/programs/bend_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__bend_probe.aitna",
+        "bend_probe",
     ),
 ]
 
@@ -1168,11 +1221,12 @@ def check_version_gate() -> int:
     layer exact and changed the meaning of `Xf` (a `Mat4` writes its chain), so
     a 6.0 reader refuses a 5.x wire. The 7.0 release added the node `LoftN`,
     which a 6.0 reader cannot draw. The 8.0 release gave a pattern a frame, `rings`
-    and `phase`, which a 7.0 reader draws wrong. The major gate turns each into a
-    refusal."""
+    and `phase`, which a 7.0 reader draws wrong. The 9.0 release took the pose of a copy out of the
+    parts on its carriage, which an 8.0 reader rolls wrong, and gave a finish region the direction
+    of each copy and a `Sweep` its `law`, `up` and `start`, which an 8.0 reader ignores. The major gate turns each into a refusal."""
     fails = 0
-    if ir.IR_MAJOR != 8 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 8.0 (patterns in a frame), "
+    if ir.IR_MAJOR != 9 or ir.IR_MINOR != 0:
+        print(f"  FAIL  version: the shipped wire is 9.0 (the rail and the faces of a copy, the fields of `Sweep`), "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):
@@ -1182,16 +1236,17 @@ def check_version_gate() -> int:
                   {"aitna_ir": 3, "aitna_ir_minor": 2, "shape": "x", "joints": []},
                   {"aitna_ir": 4, "aitna_ir_minor": 0, "shape": "x", "joints": []},
                   {"aitna_ir": 5, "aitna_ir_minor": 0, "shape": "x", "joints": []},
-                  {"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "x", "joints": []}):
+                  {"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "x", "joints": []},
+                  {"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "x", "joints": []}):
         try:
             ir.asset_from_json(stale)
             print(f"  FAIL  version: a v{stale['aitna_ir']}.{stale['aitna_ir_minor']} "
-                  f"wire was ACCEPTED by the v7 reader")
+                  f"wire was ACCEPTED by the v9 reader")
             fails += 1
         except ValueError:
             pass
     if not fails:
-        print("  ok    version: wire 7.0, `path` gone, a v2 to v6 wire is refused")
+        print("  ok    version: wire 9.0, `path` gone, an older wire is refused")
     return fails
 
 

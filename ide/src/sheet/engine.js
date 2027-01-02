@@ -1,12 +1,12 @@
 /**
  * The variation sheet's engine: builds the planned cells and draws them.
  *
- * The engine owns its workers. A small POOL of core workers (`core-worker.js`)
- * compiles and realizes the cells, and ONE render worker (`render-worker.js`)
- * draws them. The live model keeps its own compile worker and build worker, so
- * an edit or a slider never waits behind a sheet. The workers start with the
- * sheet and stop with it: an idle page holds no extra wasm memory and no extra
- * WebGL context.
+ * A few core workers (`core-worker.js`) compile and realize the cells, and ONE render
+ * worker (`render-worker.js`) draws them. `client` gives a core worker: the page passes the
+ * leases of its pool (`agent/pool.js`). The live model keeps its own compile worker and build
+ * worker, so an edit or a slider never waits behind a sheet. The render worker starts with the
+ * sheet and stops with it, and an idle pool stops its workers: an idle page holds no
+ * extra wasm memory and no extra WebGL context.
  *
  * A cell ends in one of these states, and no cell is ever dropped:
  *   built      it has an image; `warning` names the parts that did not build
@@ -20,42 +20,17 @@
  * LOCK IN does, and checks that copy before it builds the cell.
  */
 
-/**
- * Half the cores, from 1 to 3. The other half stays with the page, the live
- * build and the renderer, and each worker holds its own wasm memory.
- */
-export function poolSize(cores = globalThis.navigator?.hardwareConcurrency || 2) {
-  return Math.min(3, Math.max(1, Math.floor(cores / 2)));
-}
+import coreWorkerUrl from "../core-worker.js?worker&url";
+import renderWorkerUrl from "./render-worker.js?worker&url";
+import { startWorker } from "../trusted.js";
+import { partWarning, poolSize, verdict } from "./verdict.js";
 
-/**
- * The checker's verdict on one cell's values: null, or the state and the reason.
- * `source` is the checked text; a rule's reason is its own source line.
- */
-export function verdict(diagnostics = [], source = "") {
-  const lines = source.split("\n");
-  const rules = diagnostics.filter((d) => d.code === "W-WHERE-REST")
-    .map((d) => (lines[d.line - 1] || "").replace(/#.*$/, "").trim() || d.msg);
-  if (rules.length) return { state: "refused", reason: rules.join("\n") };
-  const errors = diagnostics.filter((d) => d.severity === "error");
-  if (!errors.length) return null;
-  return { state: "failed", reason: errors.map((d) => `${d.code}: ${d.msg}`).join("\n") };
-}
+export { partWarning, poolSize, verdict };
 
-/** What a built cell must still say: the parts that are not in its image. */
-export function partWarning(drops = [], advisories = []) {
-  // the build reports what the compile dropped too, so each lost part is listed once
-  const lines = [
-    ...drops.map((d) => `${d.part}: ${d.message}`),
-    ...advisories.filter((a) => a.code === "E-DROP" && !drops.some((d) => d.message.endsWith(a.msg)))
-      .map((a) => `${a.parts[0]}: ${a.msg}`),
-  ];
-  return lines.length
-    ? `${lines.length} part${lines.length === 1 ? "" : "s"} missing. ${lines.join(" · ")}` : "";
-}
-
-function coreClient(onCrash) {
-  const worker = new Worker(new URL("../core-worker.js", import.meta.url), { type: "module" });
+/** One core worker that holds one request at a time. `module` is what `sharedModule` answers. */
+export function coreClient(onCrash, module) {
+  const worker = startWorker(coreWorkerUrl);
+  worker.postMessage({ op: "init", module });
   let waiting = null;           // a pool worker holds one request at a time
   const settle = (reply) => {
     const w = waiting;
@@ -64,21 +39,25 @@ function coreClient(onCrash) {
   };
   let nextId = 0;
   let stopped = false;
-  worker.onmessage = ({ data }) => { if (data.id === waiting?.id) settle(data); };
+  worker.onmessage = ({ data }) => {
+    if (data.id !== waiting?.id) return;
+    if (data.rows) waiting.onRows?.(data.rows);          // a review that goes on
+    else settle(data);
+  };
   worker.onerror = (e) => {
     e.preventDefault?.();
     settle({ ok: false, error: `the build worker stopped: ${e.message || "unknown error"}` });
     onCrash();
   };
   return {
-    call: (msg, deadline) => new Promise((resolve) => {
+    call: (msg, deadline, onRows) => new Promise((resolve) => {
       if (stopped) { resolve({ ok: false, error: "the build worker stopped" }); return; }
       const id = ++nextId;
       const timer = setTimeout(() => {
         settle({ ok: false, error: "the build passed the time limit" });
         onCrash();              // a wasm call cannot be interrupted; replace the worker
       }, Math.max(0, deadline - performance.now()));
-      waiting = { id, timer, resolve };
+      waiting = { id, timer, resolve, onRows };
       worker.postMessage({ id, ...msg });
     }),
     stop() { stopped = true; worker.terminate(); settle({ ok: false, error: "the build worker stopped" }); },
@@ -99,7 +78,7 @@ function coreClient(onCrash) {
  */
 export function buildSheet({ cells, job, direction, width, height, timeoutMs, direct = false,
                              shaders = true, each = false, rules = true,
-                             workers = poolSize(), onCell }) {
+                             workers = poolSize(), client: makeClient = coreClient, onCell }) {
   const started = performance.now();
   const queue = [...cells];
   const open = new Set(cells.map((cell) => cell.index));   // cells with no final state
@@ -126,7 +105,7 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs, di
     onCell(index, state);
   };
 
-  const painter = new Worker(new URL("./render-worker.js", import.meta.url), { type: "module" });
+  const painter = startWorker(renderWorkerUrl);
   const fatal = (error) => {
     for (const index of [...open])
       close(index, { state: "failed", reason: `the sheet cannot draw here: ${error}` });
@@ -173,7 +152,8 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs, di
       const cell = queue.shift();
       onCell(cell.index, { state: "building" });
       if (!client) {
-        const mine = coreClient(() => { if (client === mine) drop(); });
+        const mine = await makeClient(() => { if (client === mine) drop(); });
+        if (over) { mine.stop(); return; }
         client = mine;
         pool.add(mine);
       }
@@ -190,7 +170,7 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs, di
       if (judged.note) notes.push(judged.note);
       if (!client) { fail(cell.index, judged.error); continue; }
       const compiled = await client.call(
-        { op: "session_open", gen, ...module, params: cell.overrides }, deadline);
+        { op: "session_open", gen, ...module, params: cell.overrides, background: true }, deadline);
       if (over) return;
       if (!compiled.ok) { fail(cell.index, compiled.error); continue; }
       // The direct snapshot draws a pattern with a shader and bakes nothing for it. A scene

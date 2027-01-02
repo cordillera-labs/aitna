@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:910ddd44f3af6159162703c6206726159d9506d2d391d0f530b77520ced1beaf",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "910ddd44f3af6159162703c6206726159d9506d2d391d0f530b77520ced1beaf",
+  "rel": "aitna/eval/programs/sensor_dome.aitna"
+}

@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:0aec56b6b47768afda3a52586e998e8531d5f9214c54b9ae88e1f3705bbc08f6",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0aec56b6b47768afda3a52586e998e8531d5f9214c54b9ae88e1f3705bbc08f6",
+  "rel": "aitna/eval/programs/cargo_drum.aitna"
+}

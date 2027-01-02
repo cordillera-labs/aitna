@@ -1,0 +1,37 @@
+# Frames, anchors and joints through instances of instances. Each row pins one difference that the two kernels had, and that a
+# large model found first.
+fn line(x: Scalar): Path = segment((x, -0.02, 0), (x, 0.02, 0))
+
+# an attach inside an instance, and an anchor on its host
+seat_unit = shape {
+  param open: angle in 0..1 = 0
+  part turn_table = cube(0.1)
+  part lid = cube(0.05)
+  part flap = box((0.1, -0.02, -0.01), (0.2, 0.02, 0.01))
+  attach lid to:((planar(normal: (0, 0, 1)) on turn_table) @ center)
+  # the axis of a joint that a `fn` gives
+  joint swing = hinge flap to:(axis(line(0.1))) -> a = open
+  anchor foot = (planar(normal: (0, 0, -1)) on turn_table) @ center
+}
+
+# an anchor two instances deep, and an anchor of a moved instance
+carrier = shape {
+  param open: angle in 0..1 = 0
+  part base = cube(0.2)
+  part knuckle = seat_unit(open: open)
+  attach knuckle to:((planar(normal: (0, 0, 1)) on base) @ center) by:knuckle.foot
+  anchor bottom = (planar(normal: (0, 0, -1)) on base) @ center
+}
+
+nested_frames_probe = shape {
+  param turn: angle in 0..1 = 0.2
+  part ground = cube((3, 1, 0.1))
+  part u = carrier(open: turn)
+  attach u to:((planar(normal: (0, 0, 1)) on ground) @ center) by:u.bottom
+  # one named instance, stamped: each copy has its own middle
+  let unit = seat_unit(open: 0.1)
+  part row = linear(count: 2, offset: (0.5, 0, 0), at: (0.7, 0, 0.4)) of { unit }
+  # a stamp at zero writes a zero with a plus sign
+  part studs = linear(count: 3, offset: (-0.3, 0, 0), at: (-0.7, 0, 0.1)) of { cube(0.05) }
+  animate turn pingpong period: 2
+}

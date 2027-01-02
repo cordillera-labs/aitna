@@ -1,6 +1,13 @@
 {
   "advisories": [
     {
+      "code": "I-GAP",
+      "parts": [
+        "tanks"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "I-LOOSE",
       "parts": [
         "collar",
@@ -25,9 +32,17 @@
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "manifold",
+          "collar",
+          0.054893
+        ]
+      ],
       "parts": [
-        "tanks"
+        "collar",
+        "manifold"
       ],
       "suppressed": false
     },
@@ -37,16 +52,10 @@
         [
           "manifold",
           "manifold_cap",
-          0.13970023558391934
-        ],
-        [
-          "manifold",
-          "collar",
-          0.05489296929464884
+          0.1397
         ]
       ],
       "parts": [
-        "collar",
         "manifold",
         "manifold_cap"
       ],

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   cssColour, droppedText, hasPicks, isPick, optionAdvisories, paramLine, radioTarget, splitValues,
-} from "../../src/picks/picks.js";
+} from "../../shared/picks.js";
 import { colourFromIr, createPickPictures, textKey } from "../../src/picks/pictures.js";
 import {
   canRandomizeVariant, describeVariant, pendingVariantValues, sampleVariant,
@@ -11,7 +11,7 @@ import {
 import {
   captionOrder, MAX_OPTION_CELLS, planSheet, refuseValues, sheetMode, valueText, variantAccepts,
 } from "../../src/sheet/sampler.js";
-import { sheetRequest, sheetRow } from "../../src/sheet/agent.js";
+import { sheetRequest, sheetRow } from "../../src/sheet/request.js";
 import { countDesigns } from "../../src/design-count.js";
 import { panelParams, valueText as viewText } from "../../src/view/panel.js";
 
@@ -148,6 +148,10 @@ test("the review rows of the options name the param, and a broken option is an e
     [["W-FLOAT", "handle", ["grip"]], ["E-OPTION", "dorsal", []]]);
   assert.match(rows[1].msg, /`dorsal` = `bad`.*no such port/);
   assert.deepEqual(optionAdvisories(undefined), []);
+  const [fault, row] = optionAdvisories([{ loadout: "scout", error: "no such port", advisories: [{ code: "W-FLOAT", parts: [] }] }]);
+  assert.match(fault.msg, /^with the loadout `scout` the model does not build: no such port/);
+  assert.deepEqual([row.loadout, "param" in row], ["scout", false]);
+  assert.equal(paramLine("a = shape {\n  param scout: count = 1\n  loadout scout = [x = 1]\n}", "scout", "loadout"), 3);
   const source = "a = shape {\n  param handles: count = 1\n  param handle: Solid in <a, b> = a\n}";
   assert.equal(paramLine(source, "handle"), 3);
   assert.equal(paramLine(source, "none"), 0);

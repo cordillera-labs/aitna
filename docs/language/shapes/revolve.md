@@ -15,7 +15,7 @@ let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
 turned_set = shape {
   part cup = polyline([(0, 0, 0), (0.035, 0, 0), (0.045, 0, 0.09)]) |> revolve(tau) |> thicken(-0.002)
   part vase = catmull([(0.002, 0, 0), (0.03, 0, 0.002), (0.05, 0, 0.05), (0.022, 0, 0.11), (0.032, 0, 0.14)]) |> revolve(tau) |> thicken(-0.003) |> move((0.13, 0, 0))
-  part half_ring = (disc(0.01) |> rotx(0.25◌) |> move((0.05, 0, 0))) |> revolve(0.5◌) |> move((-0.1, -0.03, 0.01))
+  part half_ring = (disc(0.01) |> rotx(90°) |> move((0.05, 0, 0))) |> revolve(180°) |> move((-0.1, -0.03, 0.01))
   finish all with: grey
   finish vase with: orange
 }
@@ -34,7 +34,7 @@ turned_set = shape {
   outline goes up.
 - To close the bottom, start at `x = 0`. With no point on the axis, the bottom has a hole.
 - An outline that starts and ends on the axis gives a closed body.
-- `tau` is a full turn. `revolve(0.5◌)` is half of one.
+- `tau` is a full turn. `revolve(180°)` is half of one.
 - A filled shape works too if you stand it up first: the half ring is a `disc` with `|> rotx(90°)`.
 
 See also: [Paths](paths.md), [Walls and thickness](thickness.md).

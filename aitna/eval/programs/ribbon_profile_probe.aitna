@@ -1,0 +1,24 @@
+# A copy on a ribbon stands on the surface, wherever its profile is drawn (AF-500). `u` runs
+# along the profile, by its length, and the front is rail x profile.
+stud = shape {
+  part peg = cube((0.1, 0.1, 0.2)) |> move((0, 0, 0.1))
+}
+
+ribbon_profile_probe = shape {
+  let straight: Path = segment((0, 0, 0), (4, 0, 0))
+  let bend: Path = arc((0, 8, 0), 3, 0°, 90°)
+  let beside: Surface = sweep(segment((2, 0, 0), (3, 0, 0))) along straight
+  let backwards: Surface = sweep(segment((3, -1, 0), (2, -1, 0))) along straight
+  let arched: Surface = sweep(catmull([(-1, 0, 0), (0, 0.6, 0), (1, 0, 0)])) along straight
+  let folded: Surface = sweep(polyline([(4, 0, 0), (4, 1, 0), (6, 1, 0)])) along straight
+  let turned: Surface = sweep(segment((0.5, 0, 0), (1.5, 0.4, 0))) along bend
+  let tilted: Surface = sweep(segment((-6, 0, -1), (-5, 0, 1))) along straight
+  part floor = beside |> thicken(0.02)
+  part on_beside = grid(rows: 4, cols: 1, gap: (0, 0.8)) on beside of { stud() }
+  part on_backwards = grid(rows: 4, cols: 1) on backwards of { stud() }
+  part on_arched = grid(rows: 3, cols: 5) on arched of { stud() }
+  part on_folded = grid(rows: 2, cols: 4, spread: (0.1..0.9, 0.2..0.8)) on folded of { stud() }
+  part on_turned = grid(rows: 5, cols: 1) on turned of { stud() }
+  part on_tilted = grid(rows: 3, cols: 2, gap: (0.6, 1.2)) on tilted of { stud() }
+  part at_a_point = cube(0.1) |> move(turned @ (1, 0.5))
+}

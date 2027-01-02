@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:cdd11e6162ace41b9eaf61205a5ced98064d3291924b73c541c6c433f51bc6b4",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "cdd11e6162ace41b9eaf61205a5ced98064d3291924b73c541c6c433f51bc6b4",
+  "rel": "aitna/eval/programs/seat_joint_probe.aitna"
+}

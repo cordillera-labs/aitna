@@ -1,0 +1,8 @@
+# A list of materials on ONE face of a row: copy `i` takes entry `i mod 3` on that face (AF-384).
+let a: Material = material(base_colour: (0.8, 0.02, 0.02))
+let b: Material = material(base_colour: (0.02, 0.8, 0.02))
+let c: Material = material(base_colour: (0.02, 0.02, 0.8))
+list_on_row_face_probe = shape {
+  part tiles = linear(count: 4, offset: (0.3, 0, 0)) of { cube(0.2) }
+  finish (planar(normal: (0, 0, 1)) on tiles) with: [a, b, c]
+}

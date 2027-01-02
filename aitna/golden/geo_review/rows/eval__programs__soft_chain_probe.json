@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:776b9d232394518a281beddae210f23d54e4e13dc9fc403a95e10a74a5fea76b",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "776b9d232394518a281beddae210f23d54e4e13dc9fc403a95e10a74a5fea76b",
+  "rel": "aitna/eval/programs/soft_chain_probe.aitna"
+}

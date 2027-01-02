@@ -35,7 +35,7 @@ CLAUSE_BLOCK = {"of"}             # `of { … }` = the body closure (the only bl
 CLAUSE_EXPR = {"along", "from", "with"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
-           "import", "param", "where", "attach", "animate", "finish",
+           "import", "param", "where", "attach", "animate", "finish", "break",
            "emboss", "engrave"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
@@ -53,15 +53,38 @@ def pipe_after_clause_msg(key: str) -> str:
             f"`{key}: (v |> f(…))`, or write the call, `{key}: f(v, …)`{eg}.")
 
 
+def dof_value_msg(value):
+    """The text for `-> t: distance = 0.4` (AF-443). Rust twin: `parser.rs::dof_value`."""
+    return (f"a DOF takes no `=`: write its value at rest as `rest: {value}`, and its range as "
+            f"`in lo..hi`.")
+
+
 def applied_value_msg(bracket: str) -> str:
     """The E-PARSE text for an argument list glued to a value (`(a/b)(1, 2)`)."""
     return (f"unexpected {bracket!r}: a value can't take an argument list — "
             f"arguments belong in the head's own parentheses, `head(a, b)`.")
 
 
+def stray_clause_msg(word: str) -> str:
+    """The E-PARSE text for a clause on a value that takes none (`1 of { … }`, AF-444)."""
+    return (f"`{word}` belongs to a call or a name, and it follows another value: write the "
+            f"clause in the parentheses with its call")
+
+
 def unit_glue_msg(op: str, operand: str) -> str:
     """The E-PARSE text for a spaced unit operator (`0.25 ◌`)."""
     return (f"`{op}` must be glued to its operand — write `{operand}{op}`, with no space.")
+
+
+def minus_glue_msg(t, after_result=False) -> str:
+    """The E-PARSE text for a prefix `-` with a space before its operand (`- x`), which starts
+    with the token `t`. After the word `result` of a block, the author can mean a subtraction."""
+    shown = t.val if t.kind in ("NUM", "IDENT") else "(…)" if t.val == "(" else "x"
+    text = f"a prefix `-` must be glued to its operand — write `-{shown}`, with no space."
+    if after_result:
+        text += (" The word `result` starts the value of a block. To subtract from a value with that "
+                 "name, give it another name.")
+    return text
 
 
 def unit_operand_msg(op: str, name: str = "") -> str:
@@ -353,7 +376,18 @@ class Parser:
         while not self.at_sym("}"):
             if self.peek().kind == "EOF":
                 raise ParseError("unterminated shape body", t.line, t.col)
-            body.append(self.parse_shape_stmt())
+            if self._at_clip():
+                body += self.parse_clip()
+            elif self.at_word("sequence") and self.peek(1).kind == "IDENT":
+                body += self.parse_sequence()
+            elif self.at_word("rangeset", "loadout") and self.peek(1).kind == "IDENT":
+                body.append(self.parse_rangeset())
+            elif self.at_word(*vocab.RANGESET_WORDS, *vocab.LOADOUT_WORDS) and self.peek(1).kind == "IDENT" \
+                    and [self.peek(k).val for k in (2, 3)] == ["=", "["]:
+                poses = self.at_word(*vocab.RANGESET_WORDS)
+                raise ParseError(vocab.RANGESET_SYNTAX if poses else vocab.LOADOUT_SYNTAX, self.peek().line, self.peek().col)
+            else:
+                body.append(self.parse_shape_stmt())
             self._end_stmt()
         self.expect_sym("}")
         body = self._desugar_spins(body)
@@ -405,6 +439,8 @@ class Parser:
             return self.parse_attach()
         if self.at_word("finish"):
             return self.parse_finish()
+        if self.at_word("break"):
+            return self.parse_break()
         if self.at_word("emboss", "engrave"):
             return self.parse_relief()
         if self.at_word("emit"):
@@ -416,7 +452,123 @@ class Parser:
             return self._finish(A.ExprStmt(t.line, t.col, expr=A.Bin(t.line, t.col, op="bare=",
                               left=A.Name(t.line, t.col, id=nm), right=self.parse_expr())))
         self._reject_sign_line()
+        if t.val == "breakable":
+            raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}' in shape body", t.line, t.col)
+
+    def _at_clip(self) -> bool:
+        """`clip` is no reserved word: it starts a statement only before a name or a `{`."""
+        return self.at_word("clip") and (self.peek(1).kind == "IDENT" or
+                                         self.peek(1).kind == "SYM" and self.peek(1).val == "{")
+
+    def parse_clip(self) -> List[A.Node]:
+        """`clip NAME = { animate … }`: the `animate` lines, each with the name of the clip. The
+        body of a shape stays flat, so each reader of its `animate` lines sees them."""
+        t = self.next()  # clip
+        bad = ParseError(vocab.CLIP_SYNTAX, t.line, t.col)
+        if self.peek().kind != "IDENT":
+            raise bad
+        name = self.next().val
+        if not self.at_sym("="):
+            raise bad
+        self.next()
+        return self._clip_lines(name, t, bad)
+
+    def parse_sequence(self) -> List[A.Node]:
+        """`sequence NAME = [clip, { animate … }]`: the lines of the steps with no name, and the statement."""
+        t = self.next()  # sequence
+        bad = ParseError(vocab.SEQUENCE_SYNTAX, t.line, t.col)
+        out, st = [], A.SequenceStmt(t.line, t.col, name=self.next().val)
+        for sym in "=[":
+            if not self.at_sym(sym):
+                raise bad
+            self.next()
+        while not self.at_sym("]"):
+            at = self.peek()
+            if self.at_sym("{"):
+                name = vocab.step_name(len(st.steps) + 1, st.name)
+                out += self._clip_lines(name, at, bad)
+            elif at.kind == "IDENT":
+                name = self.next().val
+            else:
+                raise bad
+            st.steps.append(name)
+            st.steps_at.append((at.line, at.col))
+            if self.at_sym(","):
+                self.next()
+            elif not self.at_sym("]"):
+                raise bad
+        self.next()
+        if not st.steps:
+            raise bad
+        return [*out, self._finish(st)]
+
+    def _clip_lines(self, name, t, bad) -> List[A.Node]:
+        """`{ animate … }`: the lines of the clip `name`, which starts at the token `t`."""
+        if not self.at_sym("{"):
+            raise bad
+        self.next()
+        out = []
+        self._skip_newlines()
+        while not self.at_sym("}"):
+            if not self.at_word("animate"):
+                raise bad
+            st = self.parse_animate()
+            st.clip, st.clip_at = name, (t.line, t.col)
+            out.append(st)
+            self._end_stmt()
+        self.expect_sym("}")
+        if not out:
+            raise bad
+        return out
+
+    def parse_axis_name(self) -> str:
+        """`lift`, or `left.shoulder`: a joint of the shape in the part `left`."""
+        name = self.expect_kind("IDENT").val
+        while self.at_sym(".") and self.peek(1).kind == "IDENT":
+            self.next()
+            name += "." + self.next().val
+        return name
+
+    def parse_rangeset(self) -> A.Node:
+        """`rangeset NAME = [axis, axis over lo..hi, axis = value]`, and `loadout NAME = [param = value]`, which
+        has the same form. The checker refuses the other entries of a loadout."""
+        t = self.next()  # rangeset | loadout
+        loadout = t.val == "loadout"
+        bad = ParseError(vocab.LOADOUT_SYNTAX if loadout else vocab.RANGESET_SYNTAX, t.line, t.col)
+        st = (A.LoadoutStmt if loadout else A.RangesetStmt)(t.line, t.col, name=self.next().val)
+        entries, entry = (st.entries, A.LoadoutEntry) if loadout else (st.axes, A.RangesetAxis)
+        for sym in "=[":
+            if not self.at_sym(sym):
+                raise bad
+            self.next()
+        while not self.at_sym("]"):
+            at = self.peek()
+            if at.kind != "IDENT":
+                raise bad
+            axis = entry(at.line, at.col, name=self.parse_axis_name())
+            if self.at_word("over"):
+                self.next()
+                axis.over = self.parse_range()
+            elif self.at_sym("="):
+                self.next()
+                axis.value = self.parse_expr()
+            entries.append(self._finish(axis))
+            if self.at_sym(","):
+                self.next()
+            elif not self.at_sym("]"):
+                raise bad
+        self.next()
+        if not entries:
+            raise bad
+        return self._finish(st)
+
+    def kind_name(self) -> str:
+        kt = self.peek()
+        if kt.kind not in ("IDENT", "SORT"):
+            raise ParseError(f"expected IDENT, got '{kt.val or kt.kind}'",
+                             kt.line, kt.col)
+        return vocab.kind_name(self.next().val)
 
     def parse_param(self) -> A.Node:
         t = self.next()  # param
@@ -427,11 +579,7 @@ class Parser:
         # 2026-08-17 and refused the capitalized spelling the spec blesses, while
         # the PEG and the Rust parser accepted it (AUTHORING_ISSUES AF-28). No
         # corpus asset writes the form, so `same_source_equiv` never saw it.
-        kt = self.peek()
-        if kt.kind not in ("IDENT", "SORT"):
-            raise ParseError(f"expected IDENT, got '{kt.val or kt.kind}'",
-                             kt.line, kt.col)
-        kind = self.next().val
+        kind = self.kind_name()
         # `in <domain>` is optional: an omitted domain means the full math domain
         # for the kind (brief §12 / cheatsheet) — e.g. a continuously-spinning
         # `param spin: angle = 0`. Membership/W-RANGE checks simply don't fire.
@@ -448,10 +596,14 @@ class Parser:
     def parse_animate(self) -> A.Node:
         # animate <name> [over] [<range>] [loop|pingpong|once]
         t = self.next()  # animate
-        nm = self.expect_kind("IDENT").val
+        nm = self.parse_axis_name()
         saw_over = self.at_word("over")
         if saw_over:
             self.next()
+            if not self._starts_domain(True):
+                pk = self.peek()
+                raise ParseError(f"`over` takes a range: `over 0..1`, not '{pk.val or pk.kind}'",
+                                 pk.line, pk.col)
         domain = None
         # a range domain starts with a number / '(' / '√' / unary '-', or — right
         # after an explicit `over` — a bound-range NAME (`over dom`, §3.6). It parses
@@ -564,11 +716,15 @@ class Parser:
         t = self.next()  # fn
         name = self.expect_kind("IDENT").val
         self.expect_sym("(")
-        params = []
-        if not self.at_sym(")"):
-            params.append(self.parse_fn_param())
-            while self.at_sym(","):
-                self.next(); params.append(self.parse_fn_param())
+        params, defaults = [], {}
+        while not self.at_sym(")") or params:
+            nm, ann = self.parse_fn_param()
+            params.append((nm, ann))
+            if self.at_sym("="):
+                self.next(); defaults.setdefault(nm, self.parse_expr())
+            if not self.at_sym(","):
+                break
+            self.next()
         self.expect_sym(")")
         ret = None
         if self.at_sym(":"):
@@ -580,7 +736,8 @@ class Parser:
             self.expect_sym("}")
         else:
             body = self.parse_expr()
-        return self._finish(A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=body))
+        return self._finish(A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=body,
+                                     defaults=defaults))
 
     # locals (`let`/`fn`) + one result expression, between an already-consumed
     # `{` … `}` (a fn block body, or a closure body after `->`). The result is
@@ -688,9 +845,10 @@ class Parser:
         if self.at_sym("->"):
             self.next()
             nt = self.peek()
+            named = nt.kind == "KEYARG" or self.peek(1).val == ":"
             if nt.kind == "KEYARG":            # `name:` glued -> param form
                 dof_name = self.next().val
-                dof_kind = self.expect_kind("IDENT").val
+                dof_kind = self.kind_name()
                 if self.at_word("in"):
                     self.next(); dof_domain = self.parse_domain()
                 if self.peek().kind == "KEYARG" and self.peek().val == "rest":  # POST-FREEZE default
@@ -699,13 +857,17 @@ class Parser:
                 dof_name = self.expect_kind("IDENT").val
                 if self.at_sym(":"):           # param form: name : kind in domain rest: default
                     self.next()
-                    dof_kind = self.expect_kind("IDENT").val
+                    dof_kind = self.kind_name()
                     if self.at_word("in"):
                         self.next(); dof_domain = self.parse_domain()
                     if self.peek().kind == "KEYARG" and self.peek().val == "rest":  # POST-FREEZE default
                         self.next(); dof_default = self.parse_expr()
                 elif self.at_sym("="):         # derived form: name = expr (coupling, unchanged)
                     self.next(); dof_expr = self.parse_expr()
+            if named and self.at_sym("="):
+                v = self.peek(1)
+                raise ParseError(dof_value_msg(v.val if v.kind == "NUM" else "…"),
+                                 self.peek().line, self.peek().col)
         # `spin` is a hinge whose DOF defaults to a full-turn (cyclic) angle: a
         # continuous axle.  An omitted DOF defaults to one named after the joint;
         # an independent DOF with no domain defaults to 0..tau.  (jkind stays
@@ -767,10 +929,13 @@ class Parser:
         target = self.parse_postfix()
         material = None
         uv = ""
+        inside = None
         while True:
             tk = self.peek()
             if tk.kind == "KEYARG" and tk.val == "with":
                 self.next(); material = self.parse_postfix()
+            elif tk.kind == "KEYARG" and tk.val == "inside":
+                self.next(); inside = self.parse_postfix()
             elif tk.kind == "KEYARG" and tk.val == "uv":
                 self.next(); uv = self.expect_kind("IDENT").val
             else:
@@ -780,7 +945,18 @@ class Parser:
         # FinishStmt (material=None) so an editor mid-edit still has the node and
         # can complete the `with:` clause (the recovery argument). The classify
         # table (spec) puts this in the checker layer.
-        return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv))
+        return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv,
+                                         inside=inside))
+
+    def parse_break(self) -> A.Node:
+        # break <part | [parts] | all> with:fracture(…): the parts break along one set of cracks
+        t = self.next()  # break
+        target = self.parse_postfix()
+        tk = self.peek()
+        if tk.kind != "KEYARG" or tk.val != "with":
+            raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
+        self.next()
+        return self._finish(A.BreakStmt(t.line, t.col, target=target, fracture=self.parse_postfix()))
 
     def parse_relief(self) -> A.Node:
         # emboss <mark> depth:<d> [with:<m>]  /  engrave <mark> depth:<d> [with:<m>]
@@ -830,9 +1006,9 @@ class Parser:
         # matching the frozen grammar's RD/GLR twins (no error-forcing greed).
         node = self.parse_pipe()
         while self.at_sym(".."):
-            t = self.next()
+            self.next()
             hi = self.parse_pipe()
-            node = self._finish(A.Range(t.line, t.col, lo=node, hi=hi))
+            node = self._finish(A.Range(node.line, node.col, lo=node, hi=hi))
         return node
 
     def parse_pipe(self) -> A.Node:
@@ -929,26 +1105,37 @@ class Parser:
         # trailing CLAUSE (`on`/`of`/`along`/`from`/`with`), which promotes a bare
         # Name/member to a Call; juxtaposed positional/named args are retired. With
         # no clause, a bare Name/member stays a reference. Inside a range-domain
-        # expr (`_no_juxt`) not even clauses apply (`over dom loop` = dom + mode).
-        if not self._no_juxt and isinstance(head, A.Name):
+        # expr (`_no_juxt`) not even clauses apply (`over dom loop` = dom + mode), and a
+        # coordinate takes none (`at_coord`, GRAMMAR_SPEC §3.6).
+        clauses = not self._no_juxt and not self._in_coord
+        if clauses and isinstance(head, A.Name):
             call = A.Call(head.line, head.col, head=head.id)
             self._gather_clauses(call)
             self._finish(call)
             node = call if (call.clause_expr or call.blocks) else head
-        elif not self._no_juxt and isinstance(head, A.FieldAcc):
+        elif clauses and isinstance(head, A.FieldAcc):
             call = A.Call(head.line, head.col, head="@apply", pos=[head])
             self._gather_clauses(call)
             self._finish(call)
             node = call if (call.clause_expr or call.blocks) else head
-        elif not self._no_juxt and isinstance(head, A.Call):
+        elif clauses and isinstance(head, A.Call):
             t = self.peek()
             if (head.head in SIGN_HEADS and t.kind == "IDENT"
                     and t.val in self._FOLLOW_CLAUSE_WORDS):
                 raise ParseError(sign_clause_msg(head.head, t.val), head.line, head.col)
             self._gather_clauses(head)
             node = head
+        elif clauses and self.at_word("on") and (
+                isinstance(head, A.Pipe) or isinstance(head, A.Bin) and head.op in ("∪", "∩", "∖")):
+            # `(a ∖ b) on face`: a shape in parentheses is a mark (GRAMMAR_SPEC §3.6)
+            call = A.Call(head.line, head.col, head="@apply", pos=[head])
+            self._gather_clauses(call)
+            node = self._finish(call)
         else:
             node = head
+            t = self.peek()
+            if clauses and t.kind == "IDENT" and t.val in self._FOLLOW_CLAUSE_WORDS:
+                raise ParseError(stray_clause_msg(t.val), t.line, t.col)
         # postfix @ coord (evaluation) binds after application
         while at and self.at_sym("@") and not self._in_coord:
             self.next()
@@ -976,7 +1163,7 @@ class Parser:
     # clause/@-coord) — i.e. it denotes something CALLABLE/APPLICABLE, not a
     # plain value. Used only to classify the node already built (a type check,
     # not a backward token scan — no lookback, no per-head table).
-    _CALLABLE_NODE = (A.Name, A.Call, A.FieldAcc, A.At)
+    _CALLABLE_NODE = (A.Name, A.FieldAcc)
 
     def _reject_sign_word(self, before: str = ""):
         """`a union b`, and `boundary a` when `before` is the bare name `boundary`: the
@@ -1013,9 +1200,7 @@ class Parser:
            retired) — a value simply cannot be applied; only a call's own
            head has parentheses. (A GLUED `(`/`[` after a `_CALLABLE_NODE` is
            never seen here — `parse_postfix` already consumed it as the next
-           call/subscript, except when `node` is already an `A.Call`/`A.At`,
-           where CHAINING a second glued call is a pre-existing, unrelated
-           grammar/implementation gap this slice does not touch.)
+           call/subscript. A second call on a call, `cube(1)(2)`, is a value too.)
 
         The DOF `rest:` clause (§3.4, `dof_dom ::= kind_name ('in' domain)?
         ('rest:' expr)?`) is the one place a KEYARG legally follows a bare
@@ -1202,12 +1387,15 @@ class Parser:
                 continue
             # `[k]` is a subscript only when single-element (no top-level comma);
             # `[a, b]` is a list literal and belongs to a fresh atom/argument.
-            if self.at_sym("[") and not self._bracket_has_comma():
+            # It is GLUED to its base (GRAMMAR_SPEC §3.6).
+            if self.at_sym("[") and not self.peek().ws and not self._bracket_has_comma():
                 self.next()
                 idx = self.parse_expr()
                 self.expect_sym("]")
                 node = self._finish(A.Subscript(node.line, node.col, base=node, index=idx))
             elif self.peek().kind == "SYM" and self.peek().val == "." :
+                if isinstance(node, A.Num) and self.peek(1).kind == "IDENT":
+                    raise ParseError("a number has no field", self.peek().line, self.peek().col)
                 self.next()
                 nm = self.expect_kind("IDENT").val
                 node = self._finish(A.FieldAcc(node.line, node.col, base=node, name=nm))
@@ -1264,7 +1452,12 @@ class Parser:
             self.next()
             return self._finish(A.Str(t.line, t.col, val=t.val))
         if t.kind == "SYM" and t.val == "-":
+            before = self.toks[self.i - 1] if self.i else None
             self.next()
+            x = self.peek()
+            if x.ws and x.kind not in ("EOF", "NEWLINE"):
+                raise ParseError(minus_glue_msg(x, before is not None and before.val == "result"),
+                                 t.line, t.col)
             # unary minus binds looser than a glued call/postfix so `-deg(20)`,
             # `-cos(θ)`, `-foo.bar` negate the WHOLE value, not just the head.
             return self._finish(A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix()))
@@ -1303,17 +1496,17 @@ class Parser:
                 f"expected — there is nothing for it to label. Write '{t.val}' for the "
                 f"bare value, or place the `{t.val}: <value>` named argument after a "
                 f"call head (e.g. `ring {t.val}:6`).", t.line, t.col)
+        if self.at_sym("{"):
+            return self._finish(self.parse_closure())
         if self.at_sym(*vocab.UNIT_OPS):
             raise ParseError(unit_no_operand_msg(t.val), t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}'", t.line, t.col)
 
     def parse_paren(self) -> A.Node:
         t = self.expect_sym("(")
-        items = []
-        if not self.at_sym(")"):
-            items.append(self.parse_expr())
-            while self.at_sym(","):
-                self.next(); items.append(self.parse_expr())
+        items = [self.parse_expr()]
+        while self.at_sym(","):
+            self.next(); items.append(self.parse_expr())
         self.expect_sym(")")
         if len(items) == 1:
             return self._unit_suffix(items[0], t, "(…)")   # grouping
@@ -1322,10 +1515,10 @@ class Parser:
     def parse_list(self) -> A.ListLit:
         t = self.expect_sym("[")
         items = []
-        if not self.at_sym("]"):
+        while not self.at_sym("]"):         # a trailing comma is legal (GRAMMAR_SPEC §3.6)
             items.append(self.parse_expr())
-            while self.at_sym(","):
-                self.next(); items.append(self.parse_expr())
+            if not self.at_sym("]"):
+                self.expect_sym(",")
         self.expect_sym("]")
         return self._finish(A.ListLit(t.line, t.col, items=items))
 
@@ -1335,7 +1528,7 @@ class Parser:
         has_arrow = self._scan_arrow()
         params = []
         if has_arrow:
-            while not self.at_sym("->"):
+            while not params or not self.at_sym("->"):
                 pk = self.peek()
                 if pk.kind == "KEYARG":
                     self.next(); ann = self.parse_ann(); params.append((pk.val, ann))
@@ -1347,8 +1540,8 @@ class Parser:
                     params.append((pk.val, ann))
                 else:
                     raise ParseError("bad closure parameter", pk.line, pk.col)
-                if self.at_sym(","):      # optional separator between binders (`{ i, f -> … }`)
-                    self.next()
+                if not self.at_sym("->"):      # `{ i, f -> … }`
+                    self.expect_sym(",")
             self.expect_sym("->")
         body = self.parse_block_inner()
         self.expect_sym("}")

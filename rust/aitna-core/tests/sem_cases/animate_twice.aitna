@@ -1,0 +1,13 @@
+s = shape {
+  param turn: angle in 0..tau = 0
+  part base = cube(1)
+  part arm = cube(0.2) |> move((2, 0, 0))
+  part tip = cube(0.1) |> move((3, 0, 0))
+  joint spin_tip = hinge tip to:(axis(segment((3, 0, 0), (3, 0, 1)))) -> b = turn
+  joint swing = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..3 rest: 0
+  animate swing once period: 2
+  animate swing over 2.4..0 once period: 1
+  animate a over 0..1 once period: 1
+  animate turn loop period: 2
+  animate turn over 0..1 once period: 1
+}

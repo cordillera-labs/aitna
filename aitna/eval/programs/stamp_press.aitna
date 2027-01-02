@@ -44,7 +44,7 @@ stamp_press = shape {
   # A bare-Path slide ADDS s·(b−a) to the BUILT pose — the rail's absolute
   # endpoints never place the part. So the ram is BUILT at its s=0 (contact)
   # pose: the die tip 0.01 above the anvil face. rest:1 then lifts it by the
-  # full rail vector to just under the crosshead.
+  # full rail vector to just under the connecting rod.
   let ram_contact_z: length = anvil_top_z + ram_body_height + die_tip_height + 0.01
   part ram = (ram_body ∪ die_tip) |> move((0, 0, ram_contact_z))
   # Drive eccentric / flywheel visual on the crosshead (decorative, static)
@@ -66,12 +66,13 @@ stamp_press = shape {
   # Travel: from high-up (clear of anvil) down to contact (just above anvil_top_z),
   # expressed as a length along the rail.
   #
-  # Rail axis runs from just above the anvil surface to just below the crosshead.
+  # Rail axis runs from just above the anvil surface to just below the connecting rod,
+  # which stands still in front of the crosshead with the flywheel.
   # The ram's local zero is its TOP face and the rail drives that origin, so the
   # rail bottom must stand the ram's full stack above the anvil: at s=0 the die
   # tip then stops 0.01 above the anvil face instead of driving through it.
   let rail_bottom_z: length = anvil_top_z + ram_body_height + die_tip_height + 0.01
-  let rail_top_z: length = column_height - crosshead_thick - 0.01
+  let rail_top_z: length = column_height - crosshead_thick - rod_length - 0.01
   anchor ram_rail = segment((0, 0, rail_bottom_z), (0, 0, rail_top_z))
   # Slide DOF: s=0 → ram at bottom (contact), s=1 → ram retracted at top.
   # We start at s=1 (ram up) and the animation drives it down then back up.

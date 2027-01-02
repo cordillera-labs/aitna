@@ -126,6 +126,8 @@ def test_std_library():
     from grammar_freeze import gen_std
     _check("std: the copies in the Rust crate are current", not gen_std.stale(),
            f"run grammar_freeze/gen_std.py: {gen_std.stale()}")
+    _check("std: no entry changed its look (aitna/golden/std_samples.json)", not gen_std.look_moved(),
+           f"a deliberate change needs gen_std.py --update-samples: {gen_std.look_moved()}")
     for name, src in modules.std_library().items():
         r = check_text(src, name, base_dir=modules.STD_ROOT)
         _check(f"std: `{name}` passes the checker", r.valid, r.report())

@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:1e4353363cff90e91bc9cdaebf591dd3a7d678f6a7c83ee0697d3e7e668047fd",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "1e4353363cff90e91bc9cdaebf591dd3a7d678f6a7c83ee0697d3e7e668047fd",
+  "rel": "aitna/eval/programs/channel_buoy.aitna"
+}

@@ -22,16 +22,25 @@
         [
           "hatch",
           "corner_bolts",
-          0.02000001066220051
-        ],
-        [
-          "hatch",
-          "glow_rim",
-          0.01738666032417044
+          0.02
         ]
       ],
       "parts": [
         "corner_bolts",
+        "hatch"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "hatch",
+          "glow_rim",
+          0.0173867
+        ]
+      ],
+      "parts": [
         "glow_rim",
         "hatch"
       ],

@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:b761914747a15edc5d07e5824560cfcf55b037d26b0c7ccbbe0355f35a5e8e16",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "b761914747a15edc5d07e5824560cfcf55b037d26b0c7ccbbe0355f35a5e8e16",
+  "rel": "aitna/eval/programs/channel_probe.aitna"
+}

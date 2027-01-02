@@ -12,7 +12,7 @@ backlog, oldest entries last.
 
 ## STATE OF PLAY — 2026-12-30 (read this first)
 
-Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
+Release 0.4.0 closes IR 9. The next incompatible change of the wire opens IR 10.
 
 **In work, in the order of the landings:**
 
@@ -30,11 +30,78 @@ Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-31 — the poses that move all joints together (branch `fix/clash-sampling`)
+
+BUILT: independent steps, the end rows, and 64 samples (RESEARCH, "Steps that are multiples of one number do not fill a box"). The
+strong form is BUILT too (branch `feat/pair-poses`): a search for each PAIR of parts, over the joints that move that pair (`clash/seek.rs`). It adds
+13 % to the review of all programs with joints. It finds `hook` in `cab_shell` of `tower_crane`, and the bottom bolt of `escape_pod_hatch` in its
+keeper; both programs had rows of the same kind before.
+
+REPAIRS in our own examples, each one a true contact that the new poses show: the spreader of `harbor_crane` rises through the machine room
+with the trolley at the tower (0.5); the hook block of `tower_crane` rises into the jib (0.011); the front and rear thighs of `walker_bot`
+touch when both lean inward (0.0025); the tool of `parked_tool_arm` folds into the latch (0.015); the clapper of `brass_hand_bell` goes
+through the wall when it swings in both directions together (0.004); three cleats of `conveyor_curved` pass through the lips (0.008); lights 0
+and 1 of `banked_racetrack` stand on one spot, because `gap:` on a swept ribbon does not give its distance (AF-499). `escape_pod_hatch` turns the hatch with the bolts
+out (0.017): the machine never does that, so it needs an interlock and no other shape.
+
+## 2026-12-31 — conformance in three speeds (branch `ci/daily-conformance`)
+
+BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` and the block of a release (DECISIONS, "Conformance tests
+the kernels and not the models"). A full run with an empty store takes 2 h 50. The recorded times in
+`grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones.
+
+**The focused set (branches `test/focused-set` and `test/small-language-programs`).** BUILT (DECISIONS, "The fixed set is small
+programs"). A repaired defect brings its small program with it. Four past differences still have none (DECISIONS, the list).
+
+## 2026-12-31 — the detail of an export (MERGED)
+
+[agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
+Blender names and the export panel of the editor are built.
+
+**Small and separate:** five parts of `orbital_dock` stand 8 mm off its hull at the rim: the four pylons and the horn. They sit on
+a frame, and `by:` is a hand-built frame or absent, so `I-SEAT-TANGENT` says nothing. Repair them the next time that somebody opens
+the file: `anchor root = planar(normal: (0, 0, -1)) on boom`, and `to: skin_chart at: (u, v)`. Check the turn of each pylon.
+
+NEXT, all RULED by the user on 2026-12-31, each a small branch: `--texture-size N` as an exact size, also for one material (`walnut=4096`) and up to 8192, with
+`--max-texture-size N` for the old meaning (`feat/texture-sizes`); `--texture-memory 64MB` as the budget of the whole model; the same options in the
+export panel of the editor.
+
+## 2026-12-31 — the merge of an export (branch `feat/export-merge`)
+
+BUILT: `--merge parts|all|none`, on by default (DECISIONS, "An export merges the copies inside a named part"). Open: a ruling on
+the limit of 32 KiB for a copy; the triangles and the draws in the export panel BEFORE a download; one palette for all plain colours of a moving
+group (the engine-ready plan, Part 3, rule 2), which is the large gain for a machine.
+
+## 2026-12-31 — decals as meshes (branch `feat/decal-layers`)
+
+BUILT: `--decals baked|layers`, `baked` by default (DECISIONS, "`--decals layers` gives each mark its own mesh and material"). Open: an
+option for the view distance; a choice in the export panel of the editor, beside **Merge**; a look at the
+files in Unity and in Unreal; a mark on a round wall whose size moves keeps its size too, as one on a flat face does.
+
+The steps on the triangle of `warning_placard` are in its artwork: a PNG of 32 × 32 pixels with an alpha of 0 or 255, so one pixel
+is 5.25 mm. The raster already has 8 texels for each pixel, so a larger one shows the same steps. Give the program a larger
+picture, or write the triangle as a `polygon`: its edge is then sharp in both modes, and `layers` cuts it with no transparency.
+
 ## 2026-12-29 — the history of a design in the IDE (MERGED as #155)
 
 `ide/README.md`, "The history", has the table of the actions. Named checkpoints hold the small edits
 between them (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what Ctrl-S does
 (today it downloads the `.aitna` file).
+Next: agents on
+branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): slices 1 and 2 are BUILT, and the user
+looks at them before slice 3. The live models side by side, with their sliders
+and one clock (slice 4), are BUILT. Open: the instant sliders in the models side by side. The models share equal
+Next: agents on
+branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): all four slices are BUILT, the start of several ideas from
+the chat (slice 3) on `local/chat-ideas`, and the live models side by side, with their sliders and one clock
+(slice 4). Open: the instant sliders in the models side by side. The models share equal
+materials on the graphics processor, and the program of an instant slider writes into a material. So each
+model first needs its own copy of the materials that move, and a search for its program (two compiles) in a worker
+of the pool.
+
+## 2026-12-30 — default values for the params of a `fn` (branch `feat/fn-defaults`)
+
+BUILT in both kernels, the three parsers, the generator, the naming law and the docs (semantics §4.3).
 
 ## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
 
@@ -45,11 +112,27 @@ records leave out the pick (TECH_DEBT); how one GLB carries all the options (the
 crane, the hexapod and the iris hatch still number their options with `when_is`; a row of the review
 of an option names no line.
 
+## 2026-12-31 — named clips (branch `feat/named-clips`)
+
+BUILT: `clip NAME = { animate … }`, and on `feat/sequence`, `sequence NAME = [ … ]` (`DECISIONS.md`). Open: the selector in
+the viewer and the editor; two steps that overlap.
+
+BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. BUILT on `feat/instance-joints`: `left.swing`, a joint of an
+instance, in `animate` and in a `rangeset`. Open: the sets and the clips that an instance brings (`left.reach` in a set, `left.grab` as a step); `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
+group of sliders for each set; a click on a group of `I-REACH` that shows its pose in the editor, with the selector of the clips.
+
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
 "Animation lowers to node-TRS + morph weights", holds the rule. AF-304 (`animate` with the name of a DOF) is BUILT too. Open:
-the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+the three limits in `TECH_DEBT.md`.
+
+## 2026-12-29 — a size that moves (branch `feat/moving-sizes`)
+
+BUILT, step 1 of `agent-plans/2026-12-29-moving-sizes.md`: a size of a primitive, a flat region, an `extrude` or a
+`loft` moves in a GLB clip as morph targets, with a measured error. Next, in this order: a tube with joints for a
+large bend, the live view, a boolean over a moving size, and the target that renders frame by frame (its plan:
+`agent-plans/2026-12-29-frame-target.md`).
 
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 
@@ -57,12 +140,21 @@ BUILT, and the default of the IDE by a ruling of the user: `agent-plans/2026-11-
 Patterns run in the fragment shader, and only a changed part is sent. Open: the frame time on a phone and
 on a real graphics card is not measured.
 
+**Instant sliders** (branch `feat/instant-sliders`, §10 of the same plan) are BUILT: a slider of a material or
+of a joint shows its value in the next frame, with no compile. 28 of the 98 sliders of the corpus are instant.
+**The live build** (branch `feat/live-exact`, §11) is BUILT: a drag of any other slider builds again and
+again, one build at a time, and each picture is an exact build of the newest value.
+**The exact clock** (same branch, §12) is BUILT: each joint is a function of the time of the frame, and no line
+between samples. A part that moves with no joint has denser poses.
+Waiting for a ruling: the vertices of a part as functions of the params, and the mean of a pattern
+(TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch").
+
 ## 2026-12-29 — `speedway`, a whole racetrack (branch `feat/racetrack-showcase`)
 
 `aitna/environments/speedway.aitna` is the first environment, in its second form: textured road, wire
 fence, the stand as a building with 5,400 people, pits with crews, 46 race cars, woods and hills.
 The user is content with the look for now. It has no goldens and no copy in the IDE examples:
-TECH_DEBT and `aitna/environments/README.md` say why. `rust/aitna-cli/tests/speedway.rs`
+TECH_DEBT and `aitna/environments/README.md` say why. `rust/aitna-cli/tests/models/speedway.rs`
 measures each wheel against the road. The first form, for timing comparisons, is the file at commit
 59f26045.
 
@@ -87,19 +179,21 @@ BUILT. CONTRIBUTING, "The `generative` baseline", says how to use it.
   gap. The pins can only get fewer.
 - `grammar_freeze/generative_laws.py` holds the laws that need no second kernel: a motion of
   the operand is a motion of the result, the full range changes nothing, and pieces compose.
-- `aitna/fuzz_sorts.py` writes the current spelling, and the coverage list comes from
-  `vocab.py`, so a new word that no program uses is red.
+- `aitna/fuzz_sorts.py` writes the current spelling. `aitna/fuzz_coverage.py` reads each word,
+  option, clause and named choice from `vocab.py` and the parser, and one that no program uses is red.
+  `aitna/fuzz_forms.py` is the table of forms, and a new statement goes there.
+- A red nightly run opens one issue on `main`, and a green one closes it.
 - A correction of the first measurement: `chain` of jointed links did build in Rust. The gaps
   were a chain of a plain solid, and a pipe after a layout of a shape (AF-232).
 
-OPEN: `path @ a..b` (AF-225, the session of the partial edge), a patch or a selected face as
+OPEN: a patch or a selected face as
 geometry (AF-228, the smooth-loft plan), an instance as a value (AF-230), a moved Point, plane
 or edge selection (AF-221). The language has no `if`, so no program has one.
 
 ## 2026-12-28 — `solar_concentrator` as a showcase (branch `feat/solar-concentrator-showcase`)
 
 The mirror field keeps its idea and its `drive`, and it is now a solar plant at 1:10 with 12
-params. `rust/aitna-cli/tests/solar_concentrator.rs` reflects the sun on each facet of the exported
+params. `rust/aitna-cli/tests/models/solar_concentrator.rs` reflects the sun on each facet of the exported
 GLB and asks that the ray enters the receiver. AF-100 to AF-109 and AF-190 file what the asset exposed.
 With #83 the first frame in the browser takes 0.7 s, and the asset moves after 0.9 s (AF-101 and
 AF-190, both fixed). AF-108 is fixed. Open, for a ruling: AF-106. **AF-100** is the cheap one to fix
@@ -107,7 +201,7 @@ first: `max(a, b, c)` drops `c` with no message.
 
 ## 2026-12-28 — `iris_hatch` as a showcase asset (branch `feat/iris-hatch-showcase`)
 
-A powered iris on the mechanism library. `rust/aitna-cli/tests/iris_hatch.rs` measures the
+A powered iris on the mechanism library. `rust/aitna-cli/tests/models/iris_hatch.rs` measures the
 seal, the free hole, the pins in their slots and the blade clearance, and reviews random
 settings (`AITNA_IRIS_SETTINGS=200` for the long run). Open: AF-120, AF-122 to AF-129 and AF-180 to AF-183. **AF-123**
 decides the first frame of each asset that stamps a rigged unit: 1.0 s without the
@@ -117,7 +211,7 @@ the default. AF-121 kept it out, and that defect is fixed.
 ## 2026-12-28 — the hexapod as a showcase (branch `feat/hexapod-showcase`)
 
 `aitna/eval/programs/hexapod.aitna` is rebuilt: solved leg kinematics, two library rams per
-leg, a moving track. `rust/aitna-cli/tests/hexapod.rs` measures the gait on the meshes. It
+leg, a moving track. `rust/aitna-cli/tests/models/hexapod.rs` measures the gait on the meshes. It
 exposed AF-110 to AF-118. #83 fixed AF-111, the slow first frame. AF-118 is half fixed. One
 open entry limits the asset: **AF-112**, an exported clip runs the track backwards in the last
 1/24 of the loop.
@@ -245,9 +339,9 @@ the others are probes.
 Alex chose the direction on 2026-12-29: `k(s)`, a number or a pair, scales any profile along its
 rail, and `φ(s)` turns it. The design, its
 limits and its open points are in the last section of
-[agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md). Order: a blind eval
-for the spelling, the ruling, both kernels, then the carved leg as the test. It does not wait for
-the other steps here.
+[agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md). The spelling is ruled and both kernels have it, on `feat/sweep-scale-twist`.
+The start frame, `up:` and `W-FRAME-JUMP` are ruled and built there. The three new wire fields
+open IR 9.0. Next: the library function `helix`, a chart for a wall whose section changes, and the carved leg as the test.
 
 ### BUILT: the review sees a load that leans the wrong way (AF-240, #121)
 
@@ -367,7 +461,6 @@ the denoted surface"). Next: the tolerance-based resolution settings, a separate
 `aitna/assets/lib` holds eleven parameterized mechanisms with the ports `foot` and
 `pad`, and a chain of three. DECISIONS, "The mechanism library". Two suites guard
 it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruling:
-- **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
 - **AF-38, the open half**: an `arc` or `polyline` port does not ride the pose of its
   instance, in both kernels.
 - **AF-32**, a slider does not follow a domain that reads a size. (AF-31 is fixed: a caller must hold a
@@ -629,8 +722,8 @@ not re-survey the rest of the work.
 - **Done the same day:** review round 2 (PR #15); the direction is RATIFIED
   in DECISIONS; the three measurements are in the plan's §J.
 - **Part 0.2 is BLOCKED** (Alex): the within-part rule changes only once it is
-  designed as a useful authoring lint (plan Q11). The four radial seeds stay
-  red until then.
+  designed as a useful authoring lint (plan Q11). The four radial seeds are
+  known until then (`KNOWN_DEGENERATE` in `test_geo.py`; the suite is red for a new one, and for one that is right again).
 - **FIXED:** the `coincident_region` contradiction on `tower_crane/yellow_super`
   (plan §J.1) was a kernel bug in both kernels; #16. No shipped advisory
   changed.
@@ -1137,7 +1230,7 @@ Landed this run, newest first (each with its gates):
    `gun::traverse`, which turns on an f32 TIE the two realizers do not
    share (RESEARCH, "`I-CARRY`'s host exemption turns on an f32 TIE") —
    a precision class, not a rule class. Remaining unported:
-   `W-DECAL-DIST-CYL` (waits on the Rust decal bake), `W-CLASH`,
+   `W-CLASH`,
    `W-DETACH`.
 
 8. **The four ruled reference fixes LANDED 2026-08-15** (Alex ruled the
@@ -1252,8 +1345,7 @@ both candidates share).
 `W-OVERLAP`'s depth over posed transforms (as of 2026-08-18 that is
 `overlap_depth`, the exact order-free measure, NOT a probe depth — the state of
 play at the top of this file has the ruling), then `W-DETACH`;
-`W-DECAL-DIST-CYL` waits on the Rust
-decal bake; the REVISED ruling B that gates
+the REVISED ruling B that gates
 the animation baseline (the evidence is measured and filed);
 the joint-seat spelling design revision against the r48 datum;
 the Codex OAuth spike; Part F staged preview; the r48 re-run probes
@@ -1800,10 +1892,9 @@ replicators, distribution-closure binder sorts, `let x: index` integrality.
 
 ### Operating notes a fresh agent needs
 
-- **Build the wasm BEFORE the bundle.** `ide/src/wasm/` is generated and
-  gitignored, so pulling a commit does not update it, and a stale copy fails
-  SILENTLY — the JS glue drops any argument the older `.wasm` does not declare.
-  `ide/README.md` carries the order and the two guards that now catch it.
+- **After a pull or a merge, run `npm run build` in `ide/` before the IDE tests.** It builds
+  the wasm core and then the page. `ide/src/wasm/` is gitignored, so git does not update
+  it, and `npm run test:unit` and `npm run test:browser` use the copy that is there.
 - **Take the gate lock for a whole-corpus sweep**
   (`PYTHONPATH=. python3 -m grammar_freeze.gate_lock -- <command>`). Two sweeps
   on one checkout starve each other.
@@ -2122,7 +2213,8 @@ Two decisions, then the work:
      refused: a 3+-tuple (no axis for the extra component), and a nested
      `(u_spec, v_spec)` (grid's dual-axis spelling — `linear` has no second
      axis; `at:(u, v)` is the documented way to anchor the row off-centre on
-     v instead). A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
+     v instead). (AF-499 REVERSED the next sentence: a flat vector is `E-ARG`.)
+     A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
      IS the range spelling (`lo..hi` evaluates to the identical plain
      2-tuple), and `_split2(o)[0]` previously kept only `lo`, silently
      dropping `hi` (a genuine behavior FIX, not just a new refusal).
@@ -2747,7 +2839,7 @@ Four separate gaps hide behind those columns:
    Expect this to FIND port gaps; each one is the point of the exercise, not a
    setback. Port what it finds to `sem.rs` as it comes up.
 4. **Complete the inline suite.** Add the three codes with no fixture anywhere
-   (`W-DECAL-DIST-CYL`, `W-DETACH`, `W-SEAT` — Blender suites, not `run_tests`), then
+   (`W-DETACH`, `W-SEAT` — Blender suites, not `run_tests`), then
    pair every code with a must-not-fire case, closing the 59 fires-only gap.
 5. **Make it a gate, or it decays.** A small script that enumerates emitted codes and
    fails when one lacks an inline case, or lacks a `regressions/` fixture and is not
@@ -2901,7 +2993,7 @@ Route all three through the miss channel. The mechanism already exists.
 Do this as part of the `W-SELECT-EMPTY` work (ratified 2026-07-31, see
 `DECISIONS.md`), not before it. All three sites are selector misses, so they emit
 the general code rather than a renamed `W-FINISH-EMPTY`. The channel itself wants a
-new name at the same time: `FINISH_MISS` already carries `W-DECAL-DIST-CYL`, which
+new name at the same time: `FINISH_MISS` already carried `W-DECAL-DIST-CYL`, which
 is not a selector miss.
 
 From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
@@ -2963,15 +3055,6 @@ was never run. `ide/test/interactive-smoke.mjs` contains no paint content. The
 feature therefore has no end-to-end coverage through the path an author uses.
 
 From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
-
-## render: distributed image decals stay blocked on a cylinder (`W-DECAL-DIST-CYL`)
-
-The restriction is still gated at `aitna/bpy/render.py:1281-1287`. It blocks the
-sponsor-ring-on-a-barrier case from shipping as an image decal, which was the
-showcase the mounting-uniformity plan wanted. Lifting it needs the developable-chart
-path to carry a distributed decal, not a new selector.
-
-From `agent-plans/completed/2026-07-10-mounting-uniformity.md`.
 
 ## perf: no cap or log on a pathological distributed-mark decal
 
@@ -3138,7 +3221,7 @@ transcendental algorithm"):
   `vecnorm::hypot2` (CPython's correctly-rounded `vector_norm`). Zero
   goldens moved — the latent ≤1-ULP divergence closed before any corpus
   input hit it.
-- **`ide/src/pose.mjs` still computes trig on V8's `Math`** — passes
+- **`ide/shared/pose.mjs` still computes trig on V8's `Math`** — passes
   `rigmath_golden` at its 1e-9 tolerance (worst 5.0e-10), so nothing is
   red, but the JS port is not byte-exact with the other two front ends. A
   JS port of `fmath` closes it if the IDE ever needs bit-parity; the wasm

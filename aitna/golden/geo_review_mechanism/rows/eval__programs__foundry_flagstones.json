@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:d29e6ec7c38772a512655b6436b2f66b527f78cd3c66e703a128579c7a6baa8c",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "d29e6ec7c38772a512655b6436b2f66b527f78cd3c66e703a128579c7a6baa8c",
+  "rel": "aitna/eval/programs/foundry_flagstones.aitna"
+}

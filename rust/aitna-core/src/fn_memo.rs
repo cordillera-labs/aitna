@@ -27,7 +27,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::hash::{BuildHasherDefault, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use crate::ast::{Expr, ExprKind, StmtKind};
@@ -77,36 +77,7 @@ pub(crate) fn mode() -> Mode {
     MODE.with(Cell::get)
 }
 
-/// A hasher for the short keys of the evaluator (names and f64 bits). The keys
-/// come from one program and the tables live for one compile, so the table needs
-/// speed and not a defence against chosen keys.
-#[derive(Default, Clone, Copy)]
-pub(crate) struct QuickHasher(u64);
-
-impl Hasher for QuickHasher {
-    fn finish(&self) -> u64 {
-        self.0 ^ (self.0 >> 29)
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        for chunk in bytes.chunks(8) {
-            let mut w = [0u8; 8];
-            w[..chunk.len()].copy_from_slice(chunk);
-            self.write_u64(u64::from_le_bytes(w));
-        }
-    }
-    fn write_u8(&mut self, v: u8) {
-        self.write_u64(v.into());
-    }
-    fn write_usize(&mut self, v: usize) {
-        self.write_u64(v as u64);
-    }
-    fn write_u64(&mut self, v: u64) {
-        let h = (self.0 ^ v).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        self.0 = h ^ (h >> 32);
-    }
-}
-
-pub(crate) type Quick = BuildHasherDefault<QuickHasher>;
+pub(crate) use crate::hash::Quick;
 
 /// One local scope: a call frame, a block, or a closure binding.
 pub(crate) type Frame = HashMap<String, Val, Quick>;
@@ -304,7 +275,7 @@ impl Walk<'_> {
 
     fn expr(&mut self, e: &Expr) -> Option<()> {
         // A long chain of `fn`s: without the memo the value is the same.
-        let _in = crate::eval::stack_level().ok()?;
+        let _in = crate::depth::stack_level().ok()?;
         self.cost = self.cost.saturating_add(1);
         match &e.kind {
             ExprKind::Num(_) => Some(()),
@@ -369,7 +340,7 @@ impl Walk<'_> {
 /// Is `name` a built-in head that a callable binding may not take
 /// (E-SHADOW-HEAD)? The evaluator then reads more than the value of the name.
 pub(crate) fn is_head(name: &str) -> bool {
-    crate::sem::OPERATOR_HEADS.binary_search(&name).is_ok()
+    crate::vocab::OPERATOR_HEADS.binary_search(&name).is_ok()
 }
 
 /// One value of a key, or a kept result.
@@ -435,8 +406,8 @@ impl Hash for Key {
         h.write_usize(self.id);
         for s in &self.slots {
             match s {
-                Slot::Num(n) => h.write_u64(n.f().to_bits()),
-                Slot::Vec(t) => t.iter().for_each(|f| h.write_u64(f.to_bits())),
+                Slot::Num(n) => h.write_u64(n.peek().to_bits()),
+                Slot::Vec(t) => t.peek().iter().for_each(|f| h.write_u64(f.to_bits())),
                 Slot::Unbound => h.write_u8(1),
             }
         }

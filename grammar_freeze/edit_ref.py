@@ -68,7 +68,22 @@ w = shape {
 '''
     union = next(n for n in rewrite._walk(parse(copies)[1]) if getattr(n, "op", None) == "∪")
     left, right = ([n.line, n.col, n.end_line, n.end_col] for n in (union.left, union.right))
+    # a `clip` block holds `animate` lines alone: a new line stands outside it
+    clip = '''w = shape {
+  part jib = cube(1)
+  part cap = cube(1)
+  joint a = slide jib to: (segment((0, 0, 0), (1, 0, 0))) -> t: ratio in 0..1 rest: 0
+  joint b = slide cap to: (segment((0, 0, 0), (0, 1, 0))) -> u: ratio in 0..1 rest: 0
+  clip out = {
+    animate a over 0..(0.5 + 0.1) once period: 1
+    animate b once period: 1
+  }
+}
+'''
     good = [
+        request("name_surface", clip, name="top", selector="planar(normal:(0,0,1)) on jib"),
+        request("add_finish", "let neon: Material = matte((1, 0, 0))\n" + clip, selector="jib", material="neon"),
+        request("delete", clip, line=8, col=5),
         request("name_operand", copies, span=left, name="one"),
         *(request("name_operand", called, name="cutter",
                   span=[n.line, n.col, n.end_line, n.end_col]) for n in (inner, inner.right)),
@@ -80,6 +95,9 @@ w = shape {
         # Repaint is the upsert branch: preserve both its source position and
         # its projection hint rather than stacking a duplicate finish.
         request("add_finish", repaint, selector="hull", material="amber"),
+        # and what fills the part: the paint covers
+        *(request("add_finish", repaint.replace("with:steel", f"with:steel inside:{fill}"),
+                  selector="hull", material="amber") for fill in ("amber", "(matte((0.1, 0.2, 0.3)))")),
         # With no explicit shape the Python contract targets the final shape.
         request("name_surface", two_shapes, name="top", selector="planar(normal:(0,0,1)) on q"),
     ]

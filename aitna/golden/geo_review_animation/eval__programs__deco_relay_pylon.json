@@ -52,25 +52,42 @@
         [
           "base",
           "shaft",
-          0.18736441197313727
-        ],
-        [
-          "collar",
-          "spire",
-          0.03214980868756117
-        ],
-        [
-          "shaft",
-          "flutes",
-          0.028716073330422916
+          0.187364
         ]
       ],
       "parts": [
         "base",
+        "shaft"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "collar",
+          "spire",
+          0.0321498
+        ]
+      ],
+      "parts": [
         "collar",
-        "flutes",
-        "shaft",
         "spire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "shaft",
+          "flutes",
+          0.0287161
+        ]
+      ],
+      "parts": [
+        "flutes",
+        "shaft"
       ],
       "suppressed": false
     }

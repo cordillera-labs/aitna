@@ -1,0 +1,53 @@
+# mechanism_probe: each kind of motion in one small machine, for the tests of the compiler that need a rig.
+#   - one clock moves two copies of a leg, half a cycle apart: a hinge on a hinge, and a knee that only bends one way
+#   - `vane` turns two times in one cycle, and its angle comes from `atan2`, which jumps from +pi to -pi
+#   - `ram` slides by a slider and by the clock; `power` moves `flag` and also paints it
+#   - the bolts are copies of a shape in one part, so an export merges them; `deck` has a pattern whose colours a slider and a pick change
+let sand: Vec3 = (0.7, 0.6, 0.4)
+let moss: Vec3 = (0.2, 0.35, 0.15)
+let steel: Material = material(base_colour: (0.55, 0.57, 0.6), metallic: 1, roughness: 0.35)
+
+probe_bolt = shape {
+  part head = cyl(0.015, 0.02)
+  finish head with: steel
+}
+
+probe_leg = shape {
+  param phase: angle = 0
+  part thigh = cube((0.05, 0.06, 0.28)) |> move((0, 0, -0.14))
+  part shin = cube((0.04, 0.05, 0.3)) |> move((0, 0, -0.45))
+  let hip: Frame = pivot((0, 0, 0), about: (1, 0, 0))
+  let knee: Frame = pivot((0, 0, -0.3), about: (1, 0, 0))
+  joint swing = hinge thigh to: hip.normal -> a = 0.4 * sin(phase)
+  joint bend = hinge shin on swing to: knee.normal -> b = max(0, 0.7 * cos(phase))
+  finish [thigh, shin] with: steel
+}
+
+mechanism_probe = shape {
+  param clock: angle in 0..tau = 0.4
+  param lift: distance in 0..0.2 = 0.05
+  param power: ratio in 0..1 = 0.3
+  param grime: ratio in 0..1 = 0.4
+  param tint: Vec3 in <sand, moss> = sand
+  let deck_top = 0.05
+
+  part deck = cube((0.6, 0.4, 0.1))
+  part bolts = grid(rows: 2, cols: 3, gap: (0.24, 0.3)) of { probe_bolt() |> move((0, 0, deck_top + 0.01)) }
+  part left = probe_leg(phase: clock) |> move((-0.35, 0, 0))
+  part right = probe_leg(phase: clock + pi) |> move((0.35, 0, 0))
+  part vane = cube((0.3, 0.02, 0.05)) |> move((0, 0, 0.5))
+  part ram = cyl(0.03, 0.12) |> move((0, 0, 0.16))
+  part flag = cube((0.02, 0.15, 0.1)) |> move((0.25, 0, 0.3))
+
+  let mast: Frame = pivot((0, 0, 0.5), about: (0, 0, 1))
+  let stem: Frame = pivot((0.25, 0, 0.3), about: (0, 0, 1))
+  joint turn = spin vane to: mast.normal -> v = atan2(sin(2 * clock), cos(2 * clock))
+  joint push = slide ram to: segment((0, 0, 0), (0, 0, 1)) -> s = lift + 0.04 * sin(clock)
+  joint wave = spin flag to: stem.normal -> w = power * 0.8 + 0.2 * sin(3 * clock)
+  animate clock loop period: 2
+
+  finish deck with: material(roughness: 0.3 + 0.5 * grime,
+    base_colour: texture(pattern: checker, pitch: 0.05, colours: [tint, (0.3 * grime, 0.25 * grime, 0.2 * grime)]))
+  finish [vane, ram] with: steel
+  finish flag with: material(base_colour: (0.8 * power, 0.1, 0.1), roughness: 0.6)
+}

@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:88f66c6410702aed589b501c5b60c472f7d41740b0963b05c054a2db753ad52c",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "88f66c6410702aed589b501c5b60c472f7d41740b0963b05c054a2db753ad52c",
+  "rel": "aitna/eval/programs/hazard_rail.aitna"
+}

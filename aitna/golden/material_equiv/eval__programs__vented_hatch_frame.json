@@ -8,7 +8,7 @@
         {
           "area": 0.0959552487,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "bolt_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -31,9 +31,9 @@
     "glow_rim": {
       "slots": [
         {
-          "area": 0.95233395,
+          "area": 0.952333939,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "rim_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -55,14 +55,14 @@
           }
         }
       ],
-      "total_area": 0.95233395
+      "total_area": 0.952333939
     },
     "hatch": {
       "slots": [
         {
           "area": 5.86472798,
           "area_fraction": 0.861860755,
-          "name": "aitna_finish",
+          "name": "plate_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -82,7 +82,7 @@
         {
           "area": 0.939999983,
           "area_fraction": 0.138139245,
-          "name": "aitna_finish.003",
+          "name": "shaft_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

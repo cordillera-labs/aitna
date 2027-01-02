@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:01cdc59c21b97cc0d2afe466cfacc41943ee456d736f7b9ef9d72df9240b8933",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "01cdc59c21b97cc0d2afe466cfacc41943ee456d736f7b9ef9d72df9240b8933",
+  "rel": "aitna/eval/programs/row_on_ribbon_probe.aitna"
+}

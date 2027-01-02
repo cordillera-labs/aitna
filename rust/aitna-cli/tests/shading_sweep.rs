@@ -137,7 +137,7 @@ fn every_exported_normal_is_a_unit_vector_on_the_side_of_its_face() {
                     let stem = f.file_stem().unwrap().to_string_lossy().to_string();
                     let glb = dir.join(format!("{stem}.glb"));
                     let ran = Command::new(env!("CARGO_BIN_EXE_aitna"))
-                        .args(["export", "glb"])
+                        .args(["export", "glb", "--merge", "none"])
                         .arg(f)
                         .arg("-o")
                         .arg(&glb)

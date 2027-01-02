@@ -6,9 +6,9 @@
     "lower_portholes__0__bolts": {
       "slots": [
         {
-          "area": 0.134726908,
+          "area": 0.1347269,
           "area_fraction": 1.0,
-          "name": "aitna_finish.017",
+          "name": "bolt_steel.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -26,14 +26,14 @@
           }
         }
       ],
-      "total_area": 0.134726908
+      "total_area": 0.1347269
     },
     "lower_portholes__0__flange": {
       "slots": [
         {
           "area": 0.927732995,
           "area_fraction": 1.0,
-          "name": "aitna_finish.015",
+          "name": "flange_steel.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.460118611,
           "area_fraction": 1.0,
-          "name": "aitna_finish.016",
+          "name": "port_glass.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -85,9 +85,9 @@
     "lower_portholes__1__bolts": {
       "slots": [
         {
-          "area": 0.134726928,
+          "area": 0.134726907,
           "area_fraction": 1.0,
-          "name": "aitna_finish.020",
+          "name": "bolt_steel.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -105,14 +105,14 @@
           }
         }
       ],
-      "total_area": 0.134726928
+      "total_area": 0.134726907
     },
     "lower_portholes__1__flange": {
       "slots": [
         {
           "area": 0.927732927,
           "area_fraction": 1.0,
-          "name": "aitna_finish.018",
+          "name": "flange_steel.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -137,7 +137,7 @@
         {
           "area": 0.460118697,
           "area_fraction": 1.0,
-          "name": "aitna_finish.019",
+          "name": "port_glass.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -164,9 +164,9 @@
     "lower_portholes__2__bolts": {
       "slots": [
         {
-          "area": 0.134726901,
+          "area": 0.134726907,
           "area_fraction": 1.0,
-          "name": "aitna_finish.023",
+          "name": "bolt_steel.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -184,14 +184,14 @@
           }
         }
       ],
-      "total_area": 0.134726901
+      "total_area": 0.134726907
     },
     "lower_portholes__2__flange": {
       "slots": [
         {
           "area": 0.927733145,
           "area_fraction": 1.0,
-          "name": "aitna_finish.021",
+          "name": "flange_steel.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -216,7 +216,7 @@
         {
           "area": 0.460118707,
           "area_fraction": 1.0,
-          "name": "aitna_finish.022",
+          "name": "port_glass.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -243,9 +243,9 @@
     "lower_portholes__3__bolts": {
       "slots": [
         {
-          "area": 0.134726928,
+          "area": 0.134726906,
           "area_fraction": 1.0,
-          "name": "aitna_finish.026",
+          "name": "bolt_steel.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -263,14 +263,14 @@
           }
         }
       ],
-      "total_area": 0.134726928
+      "total_area": 0.134726906
     },
     "lower_portholes__3__flange": {
       "slots": [
         {
           "area": 0.927732927,
           "area_fraction": 1.0,
-          "name": "aitna_finish.024",
+          "name": "flange_steel.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -295,7 +295,7 @@
         {
           "area": 0.460118697,
           "area_fraction": 1.0,
-          "name": "aitna_finish.025",
+          "name": "port_glass.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -322,9 +322,9 @@
     "lower_portholes__4__bolts": {
       "slots": [
         {
-          "area": 0.134726908,
+          "area": 0.1347269,
           "area_fraction": 1.0,
-          "name": "aitna_finish.029",
+          "name": "bolt_steel.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -342,14 +342,14 @@
           }
         }
       ],
-      "total_area": 0.134726908
+      "total_area": 0.1347269
     },
     "lower_portholes__4__flange": {
       "slots": [
         {
           "area": 0.927732994,
           "area_fraction": 1.0,
-          "name": "aitna_finish.027",
+          "name": "flange_steel.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -374,7 +374,7 @@
         {
           "area": 0.460118609,
           "area_fraction": 1.0,
-          "name": "aitna_finish.028",
+          "name": "port_glass.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -403,7 +403,7 @@
         {
           "area": 49.8627523,
           "area_fraction": 1.0,
-          "name": "aitna_finish.031",
+          "name": "hull_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -428,7 +428,7 @@
         {
           "area": 19.7617743,
           "area_fraction": 1.0,
-          "name": "aitna_finish.030",
+          "name": "base_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -451,9 +451,9 @@
     "upper_portholes__0__bolts": {
       "slots": [
         {
-          "area": 0.134726889,
+          "area": 0.134726743,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "bolt_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -471,14 +471,14 @@
           }
         }
       ],
-      "total_area": 0.134726889
+      "total_area": 0.134726743
     },
     "upper_portholes__0__flange": {
       "slots": [
         {
           "area": 0.927733126,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "flange_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -503,7 +503,7 @@
         {
           "area": 0.460118525,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "port_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -530,9 +530,9 @@
     "upper_portholes__1__bolts": {
       "slots": [
         {
-          "area": 0.134726877,
+          "area": 0.13472673,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "bolt_steel.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -550,14 +550,14 @@
           }
         }
       ],
-      "total_area": 0.134726877
+      "total_area": 0.13472673
     },
     "upper_portholes__1__flange": {
       "slots": [
         {
           "area": 0.927733039,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "flange_steel.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -582,7 +582,7 @@
         {
           "area": 0.460118569,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "port_glass.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -609,9 +609,9 @@
     "upper_portholes__2__bolts": {
       "slots": [
         {
-          "area": 0.134726934,
+          "area": 0.1347267,
           "area_fraction": 1.0,
-          "name": "aitna_finish.008",
+          "name": "bolt_steel.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -629,14 +629,14 @@
           }
         }
       ],
-      "total_area": 0.134726934
+      "total_area": 0.1347267
     },
     "upper_portholes__2__flange": {
       "slots": [
         {
           "area": 0.927733038,
           "area_fraction": 1.0,
-          "name": "aitna_finish.006",
+          "name": "flange_steel.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -661,7 +661,7 @@
         {
           "area": 0.460118505,
           "area_fraction": 1.0,
-          "name": "aitna_finish.007",
+          "name": "port_glass.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -688,9 +688,9 @@
     "upper_portholes__3__bolts": {
       "slots": [
         {
-          "area": 0.134726934,
+          "area": 0.1347267,
           "area_fraction": 1.0,
-          "name": "aitna_finish.011",
+          "name": "bolt_steel.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -708,14 +708,14 @@
           }
         }
       ],
-      "total_area": 0.134726934
+      "total_area": 0.1347267
     },
     "upper_portholes__3__flange": {
       "slots": [
         {
           "area": 0.927733037,
           "area_fraction": 1.0,
-          "name": "aitna_finish.009",
+          "name": "flange_steel.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -740,7 +740,7 @@
         {
           "area": 0.4601185,
           "area_fraction": 1.0,
-          "name": "aitna_finish.010",
+          "name": "port_glass.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -767,9 +767,9 @@
     "upper_portholes__4__bolts": {
       "slots": [
         {
-          "area": 0.134726877,
+          "area": 0.134726731,
           "area_fraction": 1.0,
-          "name": "aitna_finish.014",
+          "name": "bolt_steel.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -787,14 +787,14 @@
           }
         }
       ],
-      "total_area": 0.134726877
+      "total_area": 0.134726731
     },
     "upper_portholes__4__flange": {
       "slots": [
         {
           "area": 0.92773304,
           "area_fraction": 1.0,
-          "name": "aitna_finish.012",
+          "name": "flange_steel.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -819,7 +819,7 @@
         {
           "area": 0.460118569,
           "area_fraction": 1.0,
-          "name": "aitna_finish.013",
+          "name": "port_glass.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

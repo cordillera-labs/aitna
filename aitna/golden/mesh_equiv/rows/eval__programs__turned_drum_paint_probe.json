@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:0090b0c5d69727c3b391b0e8cd18847c2a287ab7225411bb27e5ed9b64677dc5",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0090b0c5d69727c3b391b0e8cd18847c2a287ab7225411bb27e5ed9b64677dc5",
+  "rel": "aitna/eval/programs/turned_drum_paint_probe.aitna"
+}

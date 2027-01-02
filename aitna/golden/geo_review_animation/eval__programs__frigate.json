@@ -1,7 +1,18 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.0272634,
+      "parts": [
+        "manipulator_arm__fore",
+        "manipulator_arm__upper"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
-  "islands": 9,
+  "islands": 10,
   "ok": true,
   "parts": [
     "beacon_2__dome",
@@ -11,10 +22,11 @@
     "manipulator_arm__fore",
     "manipulator_arm__hand",
     "manipulator_arm__upper",
+    "ring",
     "turret__barrel",
     "turret__cradle"
   ],
-  "pieces": 2,
+  "pieces": 3,
   "rel": "aitna/eval/programs/frigate.aitna",
   "shape": "frigate",
   "tier": "animation"

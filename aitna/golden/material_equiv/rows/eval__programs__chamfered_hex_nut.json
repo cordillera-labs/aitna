@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:d6092afe419ee187df6dec9ca990558101178b14553a458094a22887143c823f",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "d6092afe419ee187df6dec9ca990558101178b14553a458094a22887143c823f",
+  "rel": "aitna/eval/programs/chamfered_hex_nut.aitna"
+}

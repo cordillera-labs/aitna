@@ -1,0 +1,47 @@
+# A lift call plate in brushed steel on an upright piece of concrete wall.
+# Units are metres. The front of the wall is the plane y = 0 and looks along +Y.
+import std "materials"
+
+let concrete: Material = material(
+  base_colour: (0.30, 0.30, 0.29),
+  metallic: 0.0,
+  roughness: 0.88,
+  normal: (texture(pattern:noise, pitch:0.012, range:(0, 0.6))))
+let button_steel: Material = material(base_colour: (0.62, 0.63, 0.65), metallic: 1.0, roughness: 0.22)
+let dark_trim: Material = material(base_colour: (0.03, 0.03, 0.035), metallic: 0.6, roughness: 0.4)
+
+lift_call_plate = shape {
+  param plate_centre_height: distance in 0.9..1.2 = 1.05
+
+  part wall = box((-0.3, -0.12, 0), (0.3, 0, 1.4)) |> bevel(0.004)
+
+  # The plate is built flat, with its long side (24 cm) along local Y.
+  # Its brush lines run along local Y. The frame below turns local Y to world X,
+  # so the plate is upright, 24 cm wide and 9 cm high, with horizontal lines.
+  part plate = box((-0.045, -0.12, 0), (0.045, 0.12, 0.004)) |> bevel(0.0012)
+  anchor plate_spot = frame(origin: (0, 0, plate_centre_height), normal: (0, 1, 0), up: (1, 0, 0))
+  attach plate to:plate_spot
+
+  # On the plate face, chart u runs across the 9 cm height and v along the 24 cm width.
+  surface plate_face = planar(normal: (0, 0, 1)) on plate
+
+  # "right" and "left" are as seen by a person who faces the wall.
+  part right_bezel = annulus(0.0185, 0.023) |> extrude(0.0025)
+  part left_bezel = annulus(0.0185, 0.023) |> extrude(0.0025)
+  attach right_bezel to:(plate_face @ (0.5, 0.3))
+  attach left_bezel to:(plate_face @ (0.5, 0.7))
+
+  part right_button = disc(0.0175) |> extrude(0.006) |> bevel(0.0012)
+  part left_button = disc(0.0175) |> extrude(0.006) |> bevel(0.0012)
+
+  # Each button seats on the plate face and slides into it, along the face normal.
+  joint right_push = slide right_button to:(plate_face @ (0.5, 0.3)) -> right_travel: distance in -0.0025..0 rest: 0
+  joint left_push = slide left_button to:(plate_face @ (0.5, 0.7)) -> left_travel: distance in -0.0025..0 rest: 0
+
+  finish wall with: concrete
+  finish plate with: materials.brushed_steel
+  finish right_bezel with: dark_trim
+  finish left_bezel with: dark_trim
+  finish right_button with: button_steel
+  finish left_button with: button_steel
+}

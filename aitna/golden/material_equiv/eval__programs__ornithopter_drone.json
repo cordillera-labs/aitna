@@ -8,7 +8,7 @@
         {
           "area": 0.170509524,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "hull_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.0377087011,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "hull_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.00244327444,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "sensor_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -87,7 +87,7 @@
         {
           "area": 0.00984747598,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "hull_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -112,7 +112,7 @@
         {
           "area": 0.098919396,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "membrane_finish",
           "pbr": {
             "alpha": 0.550000012,
             "base_color": [
@@ -141,7 +141,7 @@
         {
           "area": 0.0989193964,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "membrane_finish",
           "pbr": {
             "alpha": 0.550000012,
             "base_color": [

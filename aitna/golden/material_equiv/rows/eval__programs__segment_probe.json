@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:de45b55bc17cc0a3367e2f53d200aaaef8559610359a6d7fc894dfb74308124f",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "de45b55bc17cc0a3367e2f53d200aaaef8559610359a6d7fc894dfb74308124f",
+  "rel": "aitna/eval/programs/segment_probe.aitna"
+}

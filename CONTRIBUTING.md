@@ -19,6 +19,31 @@ Signed-off-by: Your Name <your.email@example.com>
 Contributions are licensed under the project's dual `MIT OR Apache-2.0` terms
 (see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE)).
 
+## What to run
+
+| Your change | Run | CI |
+|---|---|---|
+| a model in `aitna/gallery/` or `aitna/environments/` | `python3 tools/ci/models.py aitna/gallery/NAME.aitna`, with a release CLI, and `cargo test --release -p aitna-cli --test models NAME::` in `rust/`. No golden, no bake, no gate. | `models.yml` |
+| the compiler: `rust/`, `aitna/*.py`, `aitna/bpy/`, `aitna/eval/programs/`, the spec | the Python gate, the Rust tests, and the gates of the fixed set below | `gates.yml`, `release-cli-deb.yml`, `blender.yml` |
+| nothing: each day, on `main` | every program and model in every gate, and all Blender suites | `conformance-daily.yml` |
+
+`grammar_freeze/corpus.py` holds the rule for which program runs where (DECISIONS, "Conformance tests the kernels and not
+the models"). A new test program is in the fixed set at once. Put it into `grammar_freeze/daily_only.txt` when it is long and
+tests nothing that a shorter one does not. A line can also name one golden tree, for a program that is slow in one tier. When the daily run finds a difference, write a small neutral program that shows
+it, as in "Adding a differential probe".
+
+```bash
+gh workflow run conformance-daily.yml --ref BRANCH      # the full run on a branch, before a large change of a kernel
+python3 grammar_freeze/daily.py run --store /tmp/store --out /tmp/verdict.json   # the same on your machine: hours
+                                                                                # with an empty store
+```
+
+A test of ONE model goes to `rust/aitna-cli/tests/models`, and only the daily run and a change of that model run it. A test of the
+compiler uses a small program of its own, and no showcase model. `mechanism_probe` has each kind of motion, and `paint_probe` four patterns:
+take one of these before you write a new one.
+
+A release needs a green daily run on its tree. `release-cli-deb.yml` stops without one and prints the command that starts it.
+
 ## Running the tests
 
 The language core is **stdlib-only** — no third-party packages, nothing to install:
@@ -100,9 +125,11 @@ bash tools/blender/install.sh   # root, Python 3.13; Blender 5.2.2, about 1 GB
 The command it installs runs background scripts only, and it renders with no
 GPU (RESEARCH, "Blender runs in a container that cannot download Blender").
 
-CI runs `test_rig_parity`, `test_mechanisms` and `test_render_parity` in Blender on a pull request
-(`.github/workflows/blender.yml`). `test_geo` is red on `main` for a known cause, so only a
-manual run of that workflow includes it. Run it on your machine when you change geometry.
+CI runs `test_rig_parity` and `test_mechanisms` in Blender on a pull request
+(`.github/workflows/blender.yml`), and `test_render_parity` on the assets whose GLB differs from the one of `main`
+(`tools/ci/parity_exports.py`). `test_geo` and the render parity of each asset run in the daily run
+and in a manual run of that workflow. Run `test_geo` on your machine when you change geometry, and
+`test_render_parity` when you change the render or the bake in `aitna/bpy/`.
 
 The ε **mesh** differential grades the Rust realizer against Blender-baked METRIC
 goldens. The gate itself needs NO Blender — only the bake does, which is why the
@@ -114,11 +141,12 @@ PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --gate     # the ratchet, CI c
 PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --selftest # the comparator's own teeth
 PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens  # needs Blender 5.x
 PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-check    # re-bake, diff, write nothing
+PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens --changed --only NAME   # one new program
 ```
 
-A full four-gate sweep costs about 16 minutes, and `mesh_equiv` is two thirds of
-it. Three OPT-IN paths reduce that cost. Each one keeps the default behavior of
-every gate exactly as it is: a plain `--gate` run is always a full sweep, and
+The eight gates on the fixed set cost about 3 minutes on 4 cores. Three OPT-IN
+paths reduce that cost. Each one keeps the default behavior of every gate exactly
+as it is: a plain `--gate` run is always a full sweep, and
 `--update-baseline` always forces a full sweep, so no baseline is ever written
 from cached evidence.
 
@@ -163,6 +191,7 @@ says how a page is written. After an edit:
 python3 tools/docs/check.py --update   # the index and the signature lines, then the check: 2 s,
                                        # with the release CLI (exit 2 when there is none)
 python3 tools/docs/pictures.py         # the pictures whose program changed; needs Blender
+node ide/tools/sync-docs.mjs           # the copies that the editor and its agent read
 ```
 
 `docs/language/not-written.txt` lists the heads and the codes with no page. It can only get shorter: CI compares it
@@ -172,10 +201,12 @@ The editor lives in `ide/` (see [ide/README.md](ide/README.md)):
 
 ```bash
 cd ide && npm install
-npm test      # pose-conformance: the JS port vs the Python reference
+npm run build # the wasm core from the Rust source, then the page
+npm test      # the build, the unit checks and the browser tests
 npm run smoke # end-to-end browser smoke (needs chromium)
 rust/aitna-wasm/build-wasm.sh   # builds the wasm bundle, then runs the size ratchet
-                                # (AITNA_WASM_SIZE_UPDATE=1 records a new size)
+                                # (AITNA_WASM_SIZE_UPDATE=1 records a new size).
+                                # `--viewer` builds the smaller bundle of the demo pages
 ```
 
 ## Three rules worth knowing before you send a patch
@@ -197,7 +228,7 @@ did not run must never read as a check that passed — a silent skip is a false
 green, and a false green is how a real divergence ships.
 
 **The golden files are contracts, not fixtures.** `aitna/golden/rigmath_golden.json`
-is what any port of the rig math (the JS one in `ide/src/pose.mjs`, the planned
+is what any port of the rig math (the JS one in `ide/shared/pose.mjs`, the planned
 Rust/wasm core) must reproduce to 1e-9. `aitna/golden/ir_wire/*.json` pins the
 `aitna_ir` wire format. `aitna/golden/travel_path_premigration.json` holds the
 travel polylines the wire carried at 2.2, and is NEVER regenerated: it is the
@@ -207,6 +238,10 @@ pieces by the canonical law of opsem §3.7.1 and requires bit-equality with it).
 A diff in any of these is a semantic change to a published contract and gets
 reviewed as one — regenerate deliberately (`REGOLD=1`,
 `--update`), never to make a red test go green.
+
+**A new diagnostic code brings its line in the docs.** An author, or an agent, searches for the code that the checker
+printed. The same change adds the code to a page of `docs/language/errors/`: a wrong line, the reason and the repair.
+`python3 tools/docs/check.py` runs that line, and it is red while a code has no page.
 
 **The spec is normative.** `spec/` holds the grammar, the operational semantics,
 and the IR contract. Behaviour changes land in the spec and the conformance
@@ -250,10 +285,11 @@ Every step below exists because skipping it has silently cost us coverage:
    trips `W-NAME-CONST`) over freezing an avoidable diagnostic.
 4b. **Audit the whole surface, not just the frozen tiers**:
    `PYTHONPATH=. AITNA_RUST_BIN=rust/target/release/aitna python3
-   grammar_freeze/diag_surface.py` compares EVERY diagnostic code, counted, over
-   every asset with a registered twin, and exits non-zero on any divergence. Run
-   it after touching either checker — it is the only check that sees a code no
-   manifest happens to mention. (Set `AITNA_RUST_BIN` explicitly: it defaults to
+   grammar_freeze/diag_surface.py` compares EVERY diagnostic, counted, with its line
+   and column, on each `.aitna` file of the repo, and exits non-zero on any divergence.
+   Run it after touching either checker — it is the only check that sees a code or a
+   position that no manifest mentions. `cargo test -p aitna-cli --test
+   diag_surface_gate` runs it too, with three more audits. (Set `AITNA_RUST_BIN` explicitly: it defaults to
    the debug build, which is easy to leave stale.)
 5. **Add the pair to `ASSETS` in `aitna/test_ir_wire_postfreeze.py`, mint with
    `--update`, and assert from `rust/aitna-core/tests/eval_geo.rs`.** New `Geo`
@@ -324,6 +360,8 @@ A comparison of the kernels cannot find a defect that both have, so
 - **Built model** (`generative_mesh_laws.py`, Rust only). After each operator that has a
   selector, a direction or a side, a motion, a mirror and a scale of the result move the
   geometry and the paint, and the operator did something.
+- **Cuts** (`generative_mesh_laws.py`, Rust only). A bevel or a round of two random bodies leaves no
+  face that lies back on the next one and stays in the box of its solid, or the review says so.
 - **Fields** (`generative_field_laws.py`). `∪`, `∩` and `∖` are `min` and `max` of the exact
   distances, a blend contains the union, and the textures obey the laws of a ring in both
   kernels. After a change to a boolean, a blend, an `offset` or a `weld` in `realize.py`, run the
@@ -334,12 +372,36 @@ that holds again is red.
 
 Two generators write the programs. `aitna/fuzz.py` (even seeds) holds templates, and
 `aitna/fuzz_sorts.py` (odd seeds) has one function for each sort, in the current spelling.
-A NEW WORD goes into `aitna/vocab.py`, and then `python3 -m aitna.fuzz --coverage` is red
-until a generator writes it: `COVERAGE_OPS` is derived from the vocabulary. Syntax with no
-word of its own has a row in `_COVERAGE_FORMS`.
+A statement that needs more than one value, such as a `clip` with its joints, is a function
+with `@form` in `aitna/fuzz_forms.py`. The seeds take the forms in turn, so no form is rare.
+
+`aitna/fuzz_coverage.py` holds what the programs must use, and it reads that from the code: the
+words of the parser, and each head, option, clause and named choice of `aitna/vocab.py`. After you
+add a word, `python3 -m aitna.fuzz --coverage` is red until a generator writes it. Put the word in
+`EXCLUDED`, with the reason, only when no kernel can build it. A form with no word of its own has
+a row in `SYNTAX`.
 
 The nightly workflow runs seeds that the baseline does not hold, and it is
-red for each finding whose key the baseline does not list.
+red for each finding whose key the baseline does not list. A red run on `main` opens or updates
+the issue "The nightly run of new seeds is red", and a green run closes it.
+
+## An instant slider equals the full build
+
+The core gives a program from a slider to the numbers of the viewport (`rust/aitna-core/src/link.rs`).
+The law is: at each value of the slider, these numbers are those of a new build, to 1e-6.
+A param that picks a named number or a named `Vec3` is a slider here too, at each of its options.
+`rust/aitna-wasm/tests/slider_link.rs` holds it. CI runs one small machine and 80 random programs. After a
+change to the evaluator, a material, a pattern or a joint, also run every example and 1,200 programs:
+
+```bash
+cd rust && cargo test -p aitna-wasm --release --test slider_link -- --ignored --nocapture
+```
+
+The daily run does this too. It takes about ten minutes after the build. A failure names the slider values and the first number that
+differs. Do not loosen the tolerance: make `link.rs` refuse the operation, or teach it.
+
+`ide/shared/slider-link.mjs` is the twin of `Program::eval`. After a change to an operation, run
+`REGOLD=1 cargo test -p aitna-core --lib link::tests`, and then `npm run test:unit` in `ide/`.
 
 ## The `mesh_equiv` baseline and its tolerances (the ε tier)
 

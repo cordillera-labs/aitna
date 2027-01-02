@@ -273,12 +273,15 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+from grammar_freeze import corpus                        # noqa: E402
 
 # Every asset the differential covers — the real-asset set, the same corpus
 # `ir_equiv` grades.
 TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 
-GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "mesh_equiv")
+GOLDEN_DIR = corpus.golden_dir(os.path.join(REPO, "aitna", "golden", "mesh_equiv"))
 INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "mesh_equiv_baseline.json")
@@ -346,7 +349,6 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'euler'): _BEV_R3,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'genus'): _BEV_R3,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'probe_dist'): _BEV_R3,
-    ('aitna/eval/programs/instrument_console.aitna', 'cabinet', 'aabb'): _BEV_R2,
     ('aitna/eval/programs/lib/turret.aitna', 'body', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/lib/turret.aitna', 'body', 'volume'): _BEV_R2,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_0', 'probe_dist'): _BEV_R1,
@@ -355,8 +357,8 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_2', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_3', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_5', 'volume'): _BEV_R1,
+    # the body of `lib/turret`
+    ('aitna/eval/programs/ready_made_probe.aitna', 'sentry__body', 'volume'): _BEV_R2,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'probe_dist'): _BEV_R1,
@@ -468,34 +470,41 @@ for _m in ("closed", "euler"):
         ('aitna/eval/programs/tower_crane.aitna', 'yellow_super', _m)
     ] = _PINCH_W1
 
+# strike_craft (2026-12-30): Blender's boolean leaves a small fault, and the port's mesh is
+# closed. Volume, AABB and probes agree.
+_SLIVER = {
+    'wings__0__tie': "Blender leaves two vertices 1.3 micrometres apart at (3.14188, ., 1.48305). The "
+                     "weld of the recipe joins them, and four triangles then share an edge. "
+                     "The other wing, which is the mirror, has no such pair and passes",
+}
+for _p, _r in _SLIVER.items():
+    for _m in ("closed", "euler"):
+        KNOWN_DIVERGENCES[('aitna/gallery/strike_craft.aitna', _p, _m)] = _r
+
+# A cutter of many small leaves that ends flush with the top of a plate (2026-12-31).
+_FLUSH_CUT = ("Blender's exact solver drops faces where the cutter ends flush with the plate, and says nothing (RESEARCH, "
+              "\"Blender's exact solver drops faces on some placements\"). The volume of the port is that of the plate less the "
+              "inlay, 0.0087677837 - 0.0001050342. The same cutter 4 mm higher agrees in both kernels")
+for _m in ("volume", "components", "closed", "euler"):
+    KNOWN_DIVERGENCES[('aitna/eval/programs/together_border_round_an_edge.aitna', 'top', _m)] = _FLUSH_CUT
+
+# The end face of the pipe is square to the helix (AF-307), so one corner of its rim is a point of the bore of the flange.
+_RIM_ON_BORE = (
+    "a contact at one point: a corner of the rim of the pipe lies on the bore of the flange, at (-0.05657, -0.05657, 0). "
+    "Blender joins the two sheets there, so that vertex is pinched and the count is odd. The port keeps them apart. Both "
+    "meshes are closed, and the volume, the box and the probes agree")
+for _m in ("euler", "genus"):
+    KNOWN_DIVERGENCES[('aitna/eval/programs/spiral_conduit.aitna', 'body', _m)] = _RIM_ON_BORE
+
 # The integer topology metrics. Exact by nature — and therefore the ones a
 # nondeterministic REFERENCE breaks first.
 TOPOLOGY = ("components", "closed", "euler", "genus")
 
-# Parts whose TOPOLOGY metrics the REFERENCE does not reproduce run to run.
-# This is not a port divergence and not a tolerance question: `--bake-check`
-# measured it directly — three bakes of `fuel_depot` in a row gave `tank_left`
-# 1390/1392/1390 triangles and `closed` False/True/False, and `tank_right` and
-# `tank_left` disagree WITHIN one bake although they are the same solid
-# translated. Volume moves by 3e-5 relative across those bakes, which is inside
-# the volume tolerance; `closed` and `euler` are integers, so they flip.
-#
-# The cause is in the source: `tank_capsule = tank_body ∪ tank_cap_pos ∪
-# tank_cap_neg` unions a cylinder with two caps that are EXACTLY tangent at its
-# ends — the near-degenerate boolean class RESEARCH.md already records for
-# Blender's EXACT solver. Volume, AABB and the probe distances stay gated for
-# these parts; only the integers are excused, by name, with this reason.
-#
-# A pin here is EVIDENCE, not an excuse: it is one of the concrete reasons the
-# ratified kernel swap exists (`manifold` guarantees deterministic, watertight
-# boolean output on exactly this input class). When the port lands, re-measure —
-# a pin that the port makes unnecessary should be deleted.
-REFERENCE_UNSTABLE: dict[tuple[str, str], str] = {
-    ("aitna/eval/programs/fuel_depot.aitna", "tank_left"):
-        "cylinder ∪ tangent caps — Blender's EXACT boolean is nondeterministic here",
-    ("aitna/eval/programs/fuel_depot.aitna", "tank_right"):
-        "cylinder ∪ tangent caps — Blender's EXACT boolean is nondeterministic here",
-}
+# Parts whose TOPOLOGY metrics the REFERENCE does not reproduce run to run: (program, part) -> reason.
+# Volume, AABB and the probe distances stay gated on such a part. It held the two
+# tanks of `fuel_depot` until 2027-01-01: their flap came from our own cleanup, `realize.py::_clean_coincident`,
+# which tore a mesh that the solver had closed (RESEARCH, "The Blender bake drifts TOPOLOGY").
+REFERENCE_UNSTABLE: dict[tuple[str, str], str] = {}
 
 
 def excused(rel: str, part: str, metric: str) -> str | None:
@@ -508,7 +517,7 @@ def target_files() -> list[str]:
     files: set[str] = set()
     for g in TARGET_GLOBS:
         files |= set(glob.glob(os.path.join(REPO, g), recursive=True))
-    return sorted(os.path.relpath(f, REPO) for f in files)
+    return corpus.select(sorted(os.path.relpath(f, REPO) for f in files))
 
 
 def slug_of(rel: str) -> str:
@@ -746,13 +755,52 @@ def _weld(verts, diag: float) -> list[int]:
     return rep
 
 
-def mesh_metrics(verts, tris, probe_box: list[float] | None = None) -> dict:
+def _topology(faces, rep: list[int]) -> dict:
+    """The integer metrics of the polygons `faces`, with vertex `i` read as `rep[i]`."""
+    parent = {}
+
+    def find(a: int) -> int:
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    edges: dict[tuple, int] = {}
+    count = 0
+    for face in faces:
+        f = [rep[i] for i in face]
+        f = [v for k, v in enumerate(f) if v != f[k - 1]]
+        for v in f:
+            parent.setdefault(v, v)
+        if len(set(f)) < 3:
+            continue                     # a degenerate face carries no topology
+        count += 1
+        for u, v in zip(f, f[1:] + f[:1]):
+            parent[find(u)] = find(v)
+            key = (u, v) if u < v else (v, u)
+            edges[key] = edges.get(key, 0) + 1
+    comps = len({find(v) for v in parent})
+    closed = bool(edges) and all(n == 2 for n in edges.values())
+    euler = len(parent) - len(edges) + count
+    # genus of a closed orientable surface with `comps` components:
+    # chi = 2*comps - 2*g_total
+    whole = closed and (2 * comps - euler) % 2 == 0
+    return {"components": comps, "closed": closed, "euler": euler,
+            "genus": (2 * comps - euler) // 2 if whole else None}
+
+
+def mesh_metrics(verts, tris, probe_box: list[float] | None = None, polys=None) -> dict:
     """The metric vector for one part.
 
     `verts` is a list of (x,y,z) in WORLD space; `tris` a list of (i,j,k) index
     triples wound CCW seen from outside. `probe_box` is the GOLDEN's box when
     grading a candidate, and None when baking (the box is then derived from this
     mesh's own AABB and committed).
+
+    `polys` are the polygons that `tris` came from, when the mesh has them. The topology is read
+    from them: Blender triangulates each polygon alone, and where two polygons meet along a nearly
+    straight row of vertices it can give both the same chord. Four triangles then hold that chord, and
+    a closed mesh reads as open (RESEARCH, "Two polygons with one chord read as an open mesh").
 
     Returns the golden record. `ref_tris`/`ref_verts` are recorded, never gated."""
     if not verts or not tris:
@@ -780,41 +828,7 @@ def mesh_metrics(verts, tris, probe_box: list[float] | None = None) -> dict:
     vol /= 6.0
 
     # ---- topology on the WELDED mesh
-    rep = _weld(verts, diag)
-    used = sorted({rep[i] for tri in tris for i in tri})
-    remap = {r: n for n, r in enumerate(used)}
-    parent = list(range(len(used)))
-
-    def find(a: int) -> int:
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a: int, b: int) -> None:
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
-
-    edges: dict[tuple, int] = {}
-    faces = 0
-    for i0, i1, i2 in tris:
-        t = (remap[rep[i0]], remap[rep[i1]], remap[rep[i2]])
-        if t[0] == t[1] or t[1] == t[2] or t[0] == t[2]:
-            continue                     # a degenerate face carries no topology
-        faces += 1
-        for u, v in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-            union(u, v)
-            key = (u, v) if u < v else (v, u)
-            edges[key] = edges.get(key, 0) + 1
-    comps = len({find(i) for i in range(len(used))}) if used else 0
-    closed = bool(edges) and all(n == 2 for n in edges.values())
-    euler = len(used) - len(edges) + faces
-    # genus of a closed orientable surface with `comps` components:
-    # chi = 2*comps - 2*g_total
-    genus = (2 * comps - euler) // 2 if closed and (2 * comps - euler) % 2 == 0 else None
-    if not closed:
-        genus = None
+    topology = _topology(polys or tris, _weld(verts, diag))
 
     # ---- sampled nearest-surface distances
     box = probe_box if probe_box is not None else probe_box_for(aabb)
@@ -823,10 +837,7 @@ def mesh_metrics(verts, tris, probe_box: list[float] | None = None) -> dict:
 
     return {"volume": _round_sig(vol),
             "aabb": [_round_sig(x) for x in aabb],
-            "components": comps,
-            "closed": closed,
-            "euler": euler,
-            "genus": genus,
+            **topology,
             "probe_box": [_round_sig(x) for x in box],
             "probe_dist": [_round_sig(d) for d in dists],
             "ref_tris": len(tris),
@@ -927,6 +938,22 @@ def selftest() -> list[str]:
     tiny = list(rv)
     tiny[7] = (1.0 + 1e-9, 1.0, 1.0)
     case("vertex moved 1e-9", tiny, rt, False)
+    # Two polygons that meet along `a m b`, each triangulated with the chord `a b`: four
+    # triangles hold the chord, and the polygons say that the mesh is closed.
+    wv = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.5, 0.0, 0.0), (0.5, 1.0, 0.0), (0.5, 0.0, 1.0)]
+    wp = [(0, 3, 1, 2), (0, 2, 1, 4), (0, 4, 3), (1, 3, 4)]
+    wt = [(0, 3, 1), (0, 1, 2), (0, 2, 1), (0, 1, 4), (0, 4, 3), (1, 3, 4)]
+    got = [(m["closed"], m["euler"]) for m in (mesh_metrics(wv, wt), mesh_metrics(wv, wt, polys=wp))]
+    if got[0][0] or got[1] != (True, 2):
+        bad.append(f"two polygons with one chord: {got}")
+    # The polygons still show a fault: one is missing, or one is there twice. `compare_part` must
+    # then fail against the closed mesh on `closed`.
+    whole = mesh_metrics(wv, wt, polys=wp)
+    for name, faulty in (("one polygon removed", wp[1:]), ("one triangle polygon removed", wp[:-1]),
+                         ("one polygon doubled", wp + wp[:1]), ("one triangle polygon doubled", wp + wp[-1:])):
+        m = mesh_metrics(wv, wt, whole["probe_box"], polys=faulty)
+        if m["closed"] or "closed" not in {k for k, _ in compare_part(whole, m)}:
+            bad.append(f"{name}: reads as closed")
     # A flipped winding inverts the signed volume.
     flipped = [(a, c, b) for a, b, c in rt]
     case("winding flipped", rv, flipped, True, "volume")
@@ -1038,8 +1065,7 @@ def load_golden(rel: str) -> dict | None:
 
 def load_index() -> dict | None:
     try:
-        with open(INDEX_PATH) as fh:
-            return json.load(fh)
+        return corpus.read_index(INDEX_PATH)
     except FileNotFoundError:
         return None
 
@@ -1105,6 +1131,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
     from aitna.parser_postfreeze import parse
     from aitna.bpy import render as Rnd
     from aitna.bpy import evaluator as E
+    from aitna.bpy import realize as Rz
 
     with open(list_path) as fh:
         rels = json.load(fh)
@@ -1138,8 +1165,8 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
             for ob in objs:
                 if getattr(ob, "type", None) != "MESH":
                     continue
-                verts, tris = _world_triangles(ob)
-                parts[ob.name] = mesh_metrics(verts, tris)
+                verts, tris, polys = _world_triangles(ob)
+                parts[ob.name] = mesh_metrics(verts, tris, polys=polys)
                 if dump is not None:
                     dump["parts"].append({
                         "name": ob.name,
@@ -1148,7 +1175,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
             rec["blender"] = bpy.app.version_string
             rec.update(ok=True, shape=sd.name, parts=parts,
                        eval_skips=sorted({f"{s}.{p}: {e}"
-                                          for s, p, e in E.EVAL_SKIPS}))
+                                          for s, p, e in E.EVAL_SKIPS}), unbuilt=list(Rz.UNBUILT))
             if dump is not None:
                 dump["shape"] = sd.name
         except _NoShape:
@@ -1171,7 +1198,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
 
 
 def _world_triangles(ob):
-    """(verts, tris) for one bpy object, in WORLD space, wound outward.
+    """(verts, tris, polys) for one bpy object, in WORLD space, wound outward.
 
     A negative-determinant `matrix_world` (a mirror) reverses the winding, so the
     triangles are reversed to keep the divergence-theorem volume positive — the
@@ -1189,7 +1216,7 @@ def _world_triangles(ob):
         for lt in me.loop_triangles:
             a, b, c = lt.vertices
             tris.append((a, c, b) if flip else (a, b, c))
-        return verts, tris
+        return verts, tris, [tuple(p.vertices) for p in me.polygons]
     finally:
         oe.to_mesh_clear()
 
@@ -1202,7 +1229,7 @@ BLENDER = os.environ.get("BLENDER", "blender")
 # `riveted_bulkhead`) legitimately takes minutes. The worker flushes one record
 # per asset, so "the output file has not grown for `_ASSET_STALL`" means the
 # asset in flight is genuinely stuck, and `remaining[0]` names it correctly.
-_ASSET_STALL = 900.0
+_ASSET_STALL = 7200.0 if corpus.daily() else 900.0      # a large model gets its time in the daily run
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — see `run_bake`
 
@@ -1371,21 +1398,21 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
     for r in ok:
         write_golden(r, recs[r])
     prune_orphan_goldens(set(ok))
-    _write_json(INDEX_PATH, index_doc(
+    corpus.write_index(INDEX_PATH, index_doc(
         assets=ok, ref_fail=ref_fail, partial=partial, no_shape=no_shape,
         blender=sorted({recs[r].get("blender", "?") for r in ok}),
-        input_hash=hashes))
+        input_hash=hashes), baked="all")
     print(f"\nwrote {len(ok)} goldens + index → "
           f"{os.path.relpath(GOLDEN_DIR, REPO)}\n"
           f"  COMMIT them, then re-pin the baseline "
           f"(--update-baseline) in the same commit.")
-    return 0
+    return 1 if corpus.unbuilt(recs) else 0
 
 
 def prune_orphan_goldens(keep: set[str]) -> None:
     """Delete every golden file whose asset is not in `keep` (rels), and
     report each deletion — a dropped golden is a reviewed event."""
-    slugs = {slug_of(r) for r in keep}
+    slugs = {slug_of(r) for r in corpus.keep_goldens(keep)}
     for stale in glob.glob(os.path.join(GOLDEN_DIR, "*.json")):
         if os.path.basename(stale) == "index.json":
             continue
@@ -1477,7 +1504,7 @@ def filtered_index(idx: dict, rels: list[str]) -> dict:
     }
 
 
-def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
+def bake_changed(verbose: bool, dump_path: str | None = None, only: str | None = None) -> int:
     """`--bake-goldens --changed`: bake ONLY the assets whose input hash
     moved (or which have no index entry), write each golden as it lands,
     then REBUILD the index from the current enumeration — the commit point
@@ -1493,6 +1520,9 @@ def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
     old_members = (set(idx.get("assets", [])) | set(idx.get("ref_fail", {}))
                    | set(idx.get("partial", {})) | set(idx.get("no_shape", [])))
     to_bake, removed = BC.plan(rels, hashes, idx.get("input_hash", {}))
+    if only is not None:        # one row file for each program, so the rest of the tree stays as it is
+        to_bake = [r for r in to_bake if only in r]
+        hashes = {**idx.get("input_hash", {}), **{r: hashes[r] for r in to_bake if r in hashes}}
     removed = sorted(set(removed) | (old_members - set(rels)))
     print(f"--changed: {len(rels)} assets enumerated, {len(to_bake)} to bake, "
           f"{len(removed)} index entries to drop")
@@ -1512,7 +1542,7 @@ def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
         apply_outcome(doc, rel, rec)
         if rel in hashes:
             doc["input_hash"][rel] = hashes[rel]
-        BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+        corpus.write_index(INDEX_PATH, index_doc(**doc))
 
     if to_bake:
         if dump_path:
@@ -1527,7 +1557,7 @@ def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
             apply_outcome(final, rel, rec)
     final["input_hash"] = {r: hashes[r] for r in rels if r in hashes}
     prune_orphan_goldens(set(final["assets"]) )
-    _write_json(INDEX_PATH, index_doc(**final))
+    corpus.write_index(INDEX_PATH, index_doc(**final))
     n_ok = sum(1 for r in to_bake if recs.get(r, {}).get("ok"))
     print(f"\n--changed: baked {len(to_bake)} assets ({n_ok} ok), dropped "
           f"{len(removed)} index entries; index rebuilt over {len(rels)} "
@@ -1535,7 +1565,7 @@ def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
     if to_bake:
         print("  COMMIT the moved goldens + index, then re-pin the baseline "
               "(--update-baseline) in the same commit.")
-    return 0
+    return 1 if corpus.unbuilt(recs) else 0
 
 
 def seed_cache() -> int:
@@ -1570,7 +1600,7 @@ def seed_cache() -> int:
                       | set(idx.get("partial", {}))
                       | set(idx.get("no_shape", []))) - keep)
     final["input_hash"] = stamp_hashes(rels)
-    _write_json(INDEX_PATH, index_doc(**final))
+    corpus.write_index(INDEX_PATH, index_doc(**final), baked="none")
     print(f"\n== SEED-CACHE (a TRUST operation) ==\n"
           f"  Recorded {len(final['input_hash'])} input hashes against the "
           f"EXISTING goldens in {os.path.relpath(GOLDEN_DIR, REPO)} WITHOUT "
@@ -1588,26 +1618,11 @@ def rust_meshes_files(binary: str, rels: list[str],
                       ms_out: dict[str, float] | None = None) -> tuple[dict, dict, str | None]:
     """Like `rust_meshes`, but realizes ONLY `rels` (repo-relative paths) in
     ONE Rust invocation — `--incremental`'s escape from realizing the whole
-    corpus to re-grade one changed asset.
-
-    `cwd=REPO` so a relative `rel` resolves, and the envelope's own `"path"`
-    field comes back as that SAME relative string: the CLI echoes a FILE
-    argument verbatim (only a DIRECTORY argument gets `strip_prefix`-derived
-    relative paths — `rust/aitna-cli/src/main.rs::cmd_realize`), so this
-    matches every other `rel` key in this file without translation."""
+    corpus to re-grade one changed asset."""
     if not rels:
         return {}, {}, None
-    try:
-        out = subprocess.run([binary, "realize", "--json", *rels],
-                             cwd=REPO, capture_output=True, text=True,
-                             check=False, timeout=1800)
-    except (OSError, subprocess.TimeoutExpired) as ex:
-        return {}, {}, f"`aitna realize` did not run: {ex}"
-    lines = [ln for ln in out.stdout.splitlines() if ln.strip()]
-    if out.returncode != 0 and not lines:
-        why = (out.stderr.strip().splitlines() or ["no stderr"])[0][:160]
-        return {}, {}, f"the Rust CLI has no usable `realize` subcommand yet ({why})"
-    return parse_realize_ndjson(lines, ms_out)
+    with corpus.graded_root(rels) as root:
+        return rust_meshes(binary, root, ms_out)
 
 
 def rust_meshes(binary: str, root: str,
@@ -1673,8 +1688,9 @@ def parse_realize_ndjson(lines,
 
 
 # ================================================================== baseline ==
+# No gate counts its passes. Each golden is a pass, a skip or a fail, so the count follows from the goldens, and it
+# made two branches that each add a program conflict here.
 _GATED = (
-    ("pass", "up", "PASS"),
     ("skip", "down", "SKIP"),
     ("fail", "down", "FAIL"),
     ("ref_fail", "down", "ref-fail (assets)"),
@@ -1744,14 +1760,12 @@ def check_baseline(counts: dict, base: dict) -> tuple[list[str], list[str]]:
 # ============================================================== incremental ==
 def _grade_one_asset(rel: str, g: dict, rparts: dict | None, unavailable: str | None,
                      r_errs: dict, verbose: bool) -> dict:
-    """Grade ONE asset's parts against its golden — the exact logic the
-    full-sweep loop in `main()` runs inline, factored out so `--incremental`
-    can call it for just the assets that changed and cache the result.
+    """Grade ONE asset's parts against its golden. The full sweep calls it for each
+    asset, and `--incremental` for the assets that changed.
 
     Returns {"n_parts", "passes", "skips": [[part, msg]], "fails": [[part,
     msg]], "known_hits": [[part, metric]]}, keyed by PART — the caller
-    prefixes `rel::` when it folds this into the aggregate counters, same as
-    the full-sweep loop's own `key = f"{rel}::{part}"`."""
+    prefixes `rel::` when it folds this into the aggregate counters."""
     n_parts = 0
     passes = 0
     skips: list[list[str]] = []
@@ -1794,16 +1808,16 @@ def _grade_one_asset(rel: str, g: dict, rparts: dict | None, unavailable: str | 
 
 def run_incremental_grading(rels: list[str], ref_fail: dict, no_shape: set,
                             binary: str, verbose: bool,
-                            timing: gate_timing.Table) -> tuple[int, list, list, list, int, set]:
+                            timing: gate_timing.Table) -> tuple[int, list, list, list, int, set, str | None, dict]:
     """`--incremental`'s grading path: realize + grade ONLY the assets whose
     inputs changed since the last recorded run (`grammar_freeze/incremental.py`
     — read its module docstring for the exact input list a cache key covers);
     everything else is read back from
     `grammar_freeze/.incremental_cache/mesh_equiv.json`.
 
-    Returns the SAME 7-tuple shape the full-sweep path in `main()` builds
+    Returns the SAME values that the full-sweep path in `main()` builds
     inline — (passes, skips, fails, no_golden, n_parts, known_hits,
-    unavailable) — so the matrix printing and the baseline ratchet below are
+    unavailable, the parts of each program on the two sides) — so the matrix printing and the baseline ratchet below are
     unaware which path produced them."""
     from grammar_freeze import gate_timing, incremental as INC, rust_bin as RB
     gk = INC.global_key(
@@ -1828,6 +1842,7 @@ def run_incremental_grading(rels: list[str], ref_fail: dict, no_shape: set,
     n_parts = 0
     known_hits: set[tuple[str, str, str]] = set()
     new_records: dict[str, dict] = {}
+    graded: dict[str, tuple] = {}
     for rel in gradable:
         g = load_golden(rel)
         if g is None:
@@ -1839,8 +1854,10 @@ def run_incremental_grading(rels: list[str], ref_fail: dict, no_shape: set,
             rparts = r_meshes.get(rel)
             with timing.time_compare(rel):
                 record = _grade_one_asset(rel, g, rparts, unavailable, r_errs, verbose)
+            record["rust_parts"] = sorted(rparts or g["parts"])
             if rel in keys:
                 new_records[rel] = record
+        graded[rel] = (g["parts"], record["rust_parts"])
         passes += record["passes"]
         n_parts += record["n_parts"]
         for part, msg in record["skips"]:
@@ -1860,7 +1877,7 @@ def run_incremental_grading(rels: list[str], ref_fail: dict, no_shape: set,
     merged.update({rel: {"key": keys[rel], "record": new_records[rel]}
                    for rel in new_records if rel in keys})
     cache.save(gk, merged)
-    return passes, skips, fails, no_golden, n_parts, known_hits, unavailable
+    return passes, skips, fails, no_golden, n_parts, known_hits, unavailable, graded
 
 
 # ====================================================================== main ==
@@ -1902,11 +1919,7 @@ def main(argv: list[str]) -> int:
         return seed_cache()
     if "--bake-goldens" in argv:
         if "--changed" in argv:
-            if only is not None:
-                print("--changed already bakes the minimal set; drop --only",
-                      file=sys.stderr)
-                return 2
-            return bake_changed(verbose, _opt(argv, "--dump-meshes"))
+            return bake_changed(verbose, _opt(argv, "--dump-meshes"), only)
         return bake_goldens(True, verbose, only, _opt(argv, "--dump-meshes"))
     if "--bake-check" in argv:
         return bake_goldens(False, verbose, only, _opt(argv, "--dump-meshes"))
@@ -1941,6 +1954,7 @@ def main(argv: list[str]) -> int:
     # Rust realizer exists — `--bake-goldens --dump-meshes` writes a contract
     # dump of the REFERENCE meshes, and grading those must be all-PASS.
     from grammar_freeze import gate_timing
+    from grammar_freeze.forkmap import fork_map
     timing_json = _opt(argv, "--timing-json")
     timing_table = "--timing-table" in argv
     ms_out: dict[str, float] = {}
@@ -1976,11 +1990,12 @@ def main(argv: list[str]) -> int:
         if incremental:
             timing = gate_timing.Table()
             (passes, skips, fails, no_golden, n_parts, known_hits,
-             unavailable) = run_incremental_grading(rels, ref_fail, no_shape,
-                                                     binary, verbose, timing)
+             unavailable, graded) = run_incremental_grading(rels, ref_fail, no_shape,
+                                                             binary, verbose, timing)
             ran_incremental = True
         else:
-            r_meshes, r_errs, unavailable = rust_meshes(binary, REPO, ms_out)
+            with corpus.graded_root(rels) as root:
+                r_meshes, r_errs, unavailable = rust_meshes(binary, root, ms_out)
     if not ran_incremental:
         timing = gate_timing.Table(ms_out)
 
@@ -1992,6 +2007,7 @@ def main(argv: list[str]) -> int:
         no_golden: list[str] = []
         n_parts = 0
         known_hits: set[tuple[str, str, str]] = set()
+        gradable: list[tuple[str, dict]] = []
         for rel in rels:
             if rel in ref_fail or rel in no_shape:
                 continue
@@ -1999,40 +2015,29 @@ def main(argv: list[str]) -> int:
             if g is None:
                 no_golden.append(rel)
                 continue
-            rparts = r_meshes.get(rel)
-            with timing.time_compare(rel):
-                for part, ref in sorted(g["parts"].items()):
-                    n_parts += 1
-                    key = f"{rel}::{part}"
-                    if unavailable is not None:
-                        skips.append((key, unavailable))
-                        continue
-                    if rparts is None:
-                        skips.append((key, r_errs.get(rel, "no rust record for the asset")))
-                        continue
-                    cand = rparts.get(part)
-                    if cand is None:
-                        skips.append((key, "the Rust realizer produced no such part"))
-                        continue
-                    if isinstance(cand, str):
-                        skips.append((key, cand))
-                        continue
-                    m = mesh_metrics(cand[0], cand[1], ref["probe_box"])
-                    bad = []
-                    for metric, msg in compare_part(ref, m):
-                        if excused(rel, part, metric) is not None:
-                            continue   # the REFERENCE is unstable here, not the port
-                        why = KNOWN_DIVERGENCES.get((rel, part, metric))
-                        if why is not None:
-                            known_hits.add((rel, part, metric))
-                            continue
-                        bad.append(msg)
-                    if bad:
-                        fails.append((key, "\n      also: ".join(bad) if verbose else
-                                      bad[0] + (f"  [+{len(bad) - 1} more; --verbose]"
-                                                if len(bad) > 1 else "")))
-                    else:
-                        passes += 1
+            gradable += [(rel, {"parts": {part: ref}}) for part, ref in sorted(g["parts"].items())]
+
+        # The measuring is Python on one core, and no part needs another one.
+        def grade(item):
+            rel, g = item
+            clock = gate_timing.Table()
+            with clock.time_compare(rel):
+                record = _grade_one_asset(rel, g, r_meshes.get(rel), unavailable, r_errs, verbose)
+            return record, clock.compare_ms
+        for (rel, _), (record, ms) in zip(gradable, fork_map(
+                grade, gradable, lambda item: next(iter(item[1]["parts"].values()))["ref_tris"])):
+            timing.compare_ms[rel] = timing.compare_ms.get(rel, 0.0) + ms[rel]
+            passes += record["passes"]
+            n_parts += record["n_parts"]
+            skips += [(f"{rel}::{part}", msg) for part, msg in record["skips"]]
+            fails += [(f"{rel}::{part}", msg) for part, msg in record["fails"]]
+            known_hits |= {(rel, part, metric) for part, metric in record["known_hits"]}
+
+    if not ran_incremental:
+        graded = {r: (load_golden(r)["parts"], r_meshes[r]) for r in rels if r in r_meshes and r not in ref_fail
+                  and r not in no_shape and r not in no_golden}
+    lost, built_now = corpus.not_in_reference(graded)
+    fails += [] if corpus.daily() else lost
 
     if timing_table:
         timing.print_table("mesh_equiv")
@@ -2098,11 +2103,11 @@ def main(argv: list[str]) -> int:
               "Re-measure when the port lands — the pin should become "
               "unnecessary.")
 
-    stale_pins = sorted(set(KNOWN_DIVERGENCES) - known_hits)
+    stale_pins = sorted(corpus.in_scope(KNOWN_DIVERGENCES, rels) - known_hits)
     if KNOWN_DIVERGENCES:
         print(f"\n== KNOWN DIVERGENCE — real, pinned, UNDECIDED "
               f"({len(known_hits)}/{len(KNOWN_DIVERGENCES)} still observed) ==")
-        for (rel, part, metric), why in sorted(KNOWN_DIVERGENCES.items()):
+        for (rel, part, metric), why in sorted((k, KNOWN_DIVERGENCES[k]) for k in corpus.in_scope(KNOWN_DIVERGENCES, rels)):
             mark = ("observed" if (rel, part, metric) in known_hits
                     else "NOT OBSERVED (stale pin)")
             print(f"  [{mark}] {rel}::{part} {metric}\n      {why}")
@@ -2110,6 +2115,10 @@ def main(argv: list[str]) -> int:
     counts = {"pass": passes, "skip": len(skips), "fail": len(fails),
               "ref_fail": len(ref_fail), "partial": len(partial),
               "no_shape": len(no_shape), "no_golden": len(no_golden)}
+    if corpus.daily():
+        old = corpus.old_reference(INDEX_PATH, stamp_hashes(rels))
+        return corpus.daily_verdict("mesh", len(fails), corpus.gaps(skips + lost, ref_fail, partial, no_golden) + old,
+                                    len(stale_pins))
     if update:
         old = load_baseline()
         if old is not None:
@@ -2155,11 +2164,14 @@ def main(argv: list[str]) -> int:
             print("  unchanged — ratchet holds")
         baseline_bad = bool(regressions or improvements)
 
+    for k in built_now:
+        print(f"\n  STALE: the reference builds {k} now. Take it out of grammar_freeze/reference_gaps.json")
     if stale_pins:
         print("\n  STALE PIN — a KNOWN_DIVERGENCES entry no longer fires; delete it "
               "from grammar_freeze/mesh_equiv.py:")
         for rel, part, metric in stale_pins:
             print(f"    * {rel}::{part} {metric}")
+    stale_pins += built_now
 
     # Two exit contracts, the `ir_equiv` split: report mode reddens only on FAIL,
     # so an exploratory run mid-fix is not gratuitously red; `--gate` reddens on

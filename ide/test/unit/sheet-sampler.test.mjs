@@ -8,7 +8,7 @@ import { test } from "node:test";
 import {
   parseSeed, captionOrder, planSheet, refuseValues, splitSavedValues, unitValue, valueText, variantAccepts,
 } from "../../src/sheet/sampler.js";
-import { sheetRequest, sheetRow } from "../../src/sheet/agent.js";
+import { sheetRequest, sheetRow } from "../../src/sheet/request.js";
 import { describeVariant } from "../../src/variants.js";
 
 const PARAMS = {

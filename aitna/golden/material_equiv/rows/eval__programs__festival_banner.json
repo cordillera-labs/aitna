@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:5896fd78af30548a9d6a5d763c19389a6d348d8a8d3940ce68ec9d0e7923724c",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "5896fd78af30548a9d6a5d763c19389a6d348d8a8d3940ce68ec9d0e7923724c",
+  "rel": "aitna/eval/programs/festival_banner.aitna"
+}

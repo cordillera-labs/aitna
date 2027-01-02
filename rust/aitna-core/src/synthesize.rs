@@ -9,7 +9,8 @@
 use crate::geo::Geo;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
-use crate::realize::{realize_value, Mesh};
+use crate::mesh::Mesh;
+use crate::realize::realize_value;
 use crate::select;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
@@ -274,7 +275,7 @@ pub fn synthesize_asset(
             &mesh,
         );
     }
-    let family = select::by_normal(&mesh, normal, select::NORMAL_TOL_DEG);
+    let family = select::faces_by_normal(&mesh, normal, select::NORMAL_TOL_DEG);
     add(
         &mut out,
         hit,
@@ -296,7 +297,7 @@ pub fn synthesize_asset(
     };
     let mut sorted = dims;
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let geo = serde_json::from_value::<Geo>(node.geo.clone());
+    let geo = crate::geo::decode(&node.geo);
     if let (true, Ok(geo)) = (sorted[2] > 1e-6 && sorted[0] < 0.25 * sorted[2], &geo) {
         for (name, front) in [("front", true), ("back", false)] {
             add(
@@ -475,7 +476,7 @@ pub fn synthesize_source(
         return Ok((Vec::new(), shape_name.to_string()));
     };
     let part_geo: crate::geo::Geo =
-        serde_json::from_value(node.geo.clone()).map_err(|e| format!("geo decode: {e}"))?;
+        crate::geo::decode(&node.geo).map_err(|e| format!("geo decode: {e}"))?;
     let snapped = snap(normal.unwrap_or_else(|| tri_normal(&mesh, hit)));
     let mut out = synthesize_asset(&asset, part, point, Some(snapped))?;
     let mut env = crate::eval::Env::from_body_with_params(

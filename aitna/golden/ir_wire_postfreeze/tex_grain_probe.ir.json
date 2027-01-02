@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 8,
+  "aitna_ir": 9,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
@@ -39,6 +39,7 @@
         "flow": null,
         "flow_width": null,
         "ior": null,
+        "label": "by_scale",
         "metallic": null,
         "mid": "m0",
         "name": null,
@@ -78,6 +79,7 @@
         "flow": null,
         "flow_width": null,
         "ior": null,
+        "label": "by_pitch",
         "metallic": null,
         "mid": "m1",
         "name": null,

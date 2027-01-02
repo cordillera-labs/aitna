@@ -324,8 +324,9 @@ impl<'a, 'm> Walk<'a, 'm> {
             StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => self.expr(value, scopes),
             StmtKind::Named { value, .. } => self.expr(value, scopes),
             StmtKind::Where(e) | StmtKind::Emit(e) => self.expr(e, scopes),
-            StmtKind::Fn { params, body, .. } => {
+            StmtKind::Fn { params, body, defaults, .. } => {
                 scopes.push(params_scope(params));
+                defaults.iter().for_each(|(_, e)| self.expr(e, scopes));
                 self.expr(body, scopes);
                 scopes.pop();
             }
@@ -339,10 +340,16 @@ impl<'a, 'm> Walk<'a, 'm> {
                     self.expr(e, scopes);
                 }
             }
+            StmtKind::Sequence { .. } => {}
+            StmtKind::Rangeset { .. } | StmtKind::Loadout { .. } => {} // a number, or the name of an option
+            StmtKind::Break { subject, fracture } => {
+                self.expr(subject, scopes);
+                self.expr(fracture, scopes);
+            }
             StmtKind::Finish {
-                subject, material, ..
+                subject, material, inside, ..
             } => {
-                if let Some(m) = material {
+                for m in [material, inside].into_iter().flatten() {
                     self.with_value(m, scopes);
                     self.expr(m, scopes);
                 }
@@ -454,6 +461,8 @@ impl<'a, 'm> Walk<'a, 'm> {
                     self.visit(v, COLOUR, scopes);
                 } else if SCALAR_CHANS.contains(&k.as_str()) {
                     self.visit(v, SCALAR, scopes);
+                } else if k == "inside" {
+                    self.with_value(v, scopes);
                 }
             }
             // a `mix` is reached through `visit` from the channel that reads it.
@@ -520,7 +529,7 @@ fn lookup<'s, 'a>(
 
 pub(crate) fn position(src: Option<&str>, start: u32) -> String {
     match src {
-        Some(s) => format!("line {}", crate::compile::byte_to_linecol(s, start).0),
+        Some(s) => format!("line {}", crate::token::byte_to_linecol(s, start).0),
         None => format!("byte offset {start}"),
     }
 }

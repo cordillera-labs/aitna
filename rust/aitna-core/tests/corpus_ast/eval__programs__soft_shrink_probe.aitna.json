@@ -1,0 +1,1 @@
+[["shape","soft_shrink_probe",[["part","shrunk",["pipe",["pipe",["call",["name","cyl"],[["num","0.12"],["num","0.4"]],[]],["call",["name","offset"],[["unary","neg",["num","0.03"]]],[]]],["call",["name","bevel"],[["num","0.01"]],[]]]]]]]

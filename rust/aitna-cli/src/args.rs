@@ -21,7 +21,9 @@ use Takes::{MaybeValue, Nothing, Value};
 pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
     const JSON: (&str, Takes) = ("--json", Nothing);
     match command {
-        "parse" | "module-info" | "compile" | "realize" | "materials" | "anim" | "dump" => &[JSON],
+        "parse" | "module-info" | "materials" | "anim" | "dump" => &[JSON],
+        "compile" | "realize" => &[JSON, ("--params", Value)],
+        "measure" => &[JSON, ("--part", Value), ("--from", Value), ("--to", Value), ("--params", Value), ("--loadout", Value)],
         "check" => &[JSON, ("--styles", MaybeValue)],
         "ir" => &[("--check", Nothing)],
         "textures" => &[JSON, ("--tree", Value)],
@@ -29,8 +31,10 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
             JSON,
             ("--tier", Value),
             ("--params", Value),
+            ("--loadout", Value),
             ("--clash-samples", Value),
             ("--clash-ceiling", Value),
+            ("--list-reach", Nothing),
             ("--timings", MaybeValue),
         ],
         "export glb" => &[
@@ -38,13 +42,22 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
             ("--output", Value),
             ("--target", Value),
             ("--texture-size", Value),
+            ("--max-texture-size", Value),
+            ("--texture-memory", Value),
             ("--texel-size", Value),
             ("--clip", Value),
             ("--keys-per-second", Value),
             ("--keys", Value),
             ("--params", Value),
+            ("--loadout", Value),
             ("--force", Nothing),
             ("--allow-partial", Nothing),
+            ("--merge", Value),
+            ("--geometry-detail", Value),
+            ("--texture-detail", Value),
+            // no option: the command names the two above
+            ("--quality", MaybeValue),
+            ("--decals", Value),
             ("--timings", MaybeValue),
         ],
         _ => &[],
@@ -104,6 +117,14 @@ impl Args {
         })
     }
 
+    /// The same arguments with other values for some options, and without `--loadout`.
+    pub fn with(&self, options: Vec<(&'static str, String)>) -> Args {
+        let mut out = Args { options: self.options.clone(), files: self.files.clone(), help: self.help };
+        out.options.retain(|(n, _)| *n != "--loadout" && options.iter().all(|o| o.0 != *n));
+        out.options.extend(options.into_iter().map(|(n, v)| (n, Some(v))));
+        out
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.options.iter().any(|(n, _)| *n == name)
     }
@@ -154,7 +175,7 @@ mod tests {
             ("review", "--parms {} m.aitna", "unknown option --parms; did you mean --params?"),
             ("review", "--teir=animation m.aitna", "unknown option --teir; did you mean --tier?"),
             ("ir", "--json w.json", "unknown option --json; the options are --check"),
-            ("compile", "-j m.aitna", "unknown option -j; the options are --json"),
+            ("compile", "-j m.aitna", "unknown option -j; the options are --json, --params"),
             ("check", "--json=1 m.aitna", "--json takes no value"),
             ("review", "m.aitna --tier", "missing value for --tier"),
             ("review", "--params --json m.aitna", "missing value for --params"),
