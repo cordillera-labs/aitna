@@ -9,6 +9,8 @@ type Frame4 = (Vec3, Vec3, Vec3, Vec3);
 /// The miter at one end of a run: its place, the length of the leg, and the lean of the two axes of the
 /// section there.
 type Miter = (f64, f64, [f64; 2]);
+/// The length of a leg, and the lean of the two axes of the section at its end.
+type Lean = (f64, [f64; 2]);
 type SampleFn = std::rc::Rc<dyn Fn(f64, f64) -> Frame4>;
 
 /// A vector of the length 1, as `chart.py::_norm`.
@@ -33,7 +35,7 @@ pub struct Bends {
     ss: Vec<f64>,
     corners: Vec<f64>,
     /// For each corner with a miter, its `(len, lean)` on the leg before it and on the leg after it.
-    leans: Vec<Option<[(f64, [f64; 2]); 2]>>,
+    leans: Vec<Option<[Lean; 2]>>,
     bends: Vec<(f64, f64, (f64, f64))>,
 }
 
