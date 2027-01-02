@@ -160,8 +160,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   optional keys: `density` of a `MaterialDef`, a weight, `covers` of a finish ("Texture and material
   values" below), and the list `breaks`. An 8.0 reader ignores them and draws the same picture.
   **9.0** has these changes, each MAJOR because an
-  8.x reader draws the file wrong and reports nothing. No release holds 9.0 yet, so a later
-  incompatible change joins this list; the next CLI release closes it:
+  8.x reader draws the file wrong and reports nothing. The major
+  closed with the CLI release 0.4.0, so a later incompatible change opens 10.0:
   - **The travel rail of a copy** (AF-39). The geometry of a part on the carriage of a posed
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
