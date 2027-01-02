@@ -1,6 +1,6 @@
 # A lint for a size that is typed again instead of computed
 
-Status: **direction from the user 2027-01-01. The names are PROPOSED. Trial of 2027-01-02: rule 2 is DROPPED, `I-HAND-PLACED` has a proof and is next.**
+Status: **direction from the user 2027-01-01. The names are PROPOSED. Trial of 2027-01-02: rule 2 is DROPPED, `I-HAND-PLACED` is BUILT (branch `feat/hand-placed`).**
 
 ## The fault it finds
 
@@ -88,7 +88,8 @@ hold only at these sizes. Two rules follow from the reading:
 ## Steps
 
 1. DONE: rule 2 counted, and dropped.
-2. `I-HAND-PLACED` in the review of both kernels, on top of the contacts of `I-LOOSE`. Counted.
+2. DONE: `I-HAND-PLACED`, in the review of the Rust kernel, on top of the contacts of `I-LOOSE`. The proof compiles the program with the `attach` and compares each
+   vertex of each part. 15 rows in 450 programs, and each line, applied, gives no new message.
 3. Rule 1 in the review, where the boxes are: a typed coordinate of a joint axis or an `anchor` that is a side of the part it holds.
 4. Repair the hits in the showcase models, with no visible change, and list the rest as known.
 5. Docs: `errors/advice.md`, and the pattern "attach by a place on the drawing" in the cheatsheet, which does not show it today.

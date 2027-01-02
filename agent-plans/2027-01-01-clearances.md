@@ -1,6 +1,6 @@
 # Gaps between parts: a clearance is a design and not a fault
 
-Status: step 1 **APPROVED 2027-01-01** (an info line by heuristics, with a code of its own), not built. Steps 2 and 3 are UNRATIFIED.
+Status: step 1 is BUILT and on `main` (#373, 2027-01-02: `I-GAP`, `W-BURIED`, and `W-FLOAT` names the nearest part). Steps 2 and 3 are UNRATIFIED.
 
 ## The fault
 
@@ -51,7 +51,7 @@ There is no empty band in the numbers, so no limit separates a clearance from a 
 the wrong advice: the part is buried, and nobody sees it. Three programs have it. In `pulse_beacon` the feet are inside the housing, because the
 author took `cyl` to stand on z = 0 and it is centred. The line must say `feet is inside housing, and cannot be seen`. It is a fact of its own, so by
 the rule above it gets a code of its own. The name is `W-BURIED` (ruled 2027-01-01). `collar` and `dome` of the same model hang in the air for the same reason,
-so the model needs a repair.
+so the model has a fault. It stays as it is: it is the recorded result of a blind author and the natural test case of `W-BURIED`.
 
 The cases to keep: `valve_stand` (a true fault of 1.3 mm, which becomes an info line with its number), `console`, `gauges`, `maintenance_gantry` (a
 running fit, no line), and the probe sheets. Both kernels, the goldens of the review and the docs pages `errors/solids.md` and
