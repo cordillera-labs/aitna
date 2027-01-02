@@ -1,0 +1,2858 @@
+{
+  "aitna_ir": 9,
+  "aitna_ir_minor": 0,
+  "anchors": [
+    {
+      "axis": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "axis_end_x_source_ref": null,
+      "axis_end_y_source_ref": null,
+      "axis_end_z_source_ref": null,
+      "axis_start_x_source_ref": null,
+      "axis_start_y_source_ref": null,
+      "axis_start_z_source_ref": null,
+      "axis_x_source_ref": null,
+      "axis_y_source_ref": null,
+      "axis_z_source_ref": null,
+      "id": "arm::sole",
+      "kind": "frame",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "origin_x_source_ref": null,
+      "origin_y_source_ref": null,
+      "origin_z_source_ref": null,
+      "region_form": null,
+      "region_host": null,
+      "region_u0": null,
+      "region_u1": null,
+      "region_v0": null,
+      "region_v1": null,
+      "right": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "source_ref": {
+        "col": 3,
+        "end_col": 62,
+        "end_line": 14,
+        "kind": "anchor",
+        "line": 14,
+        "name": "sole",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      },
+      "up": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "up_x_source_ref": null,
+      "up_y_source_ref": null,
+      "up_z_source_ref": null
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "axis_end_x_source_ref": null,
+      "axis_end_y_source_ref": null,
+      "axis_end_z_source_ref": null,
+      "axis_start_x_source_ref": null,
+      "axis_start_y_source_ref": null,
+      "axis_start_z_source_ref": null,
+      "axis_x_source_ref": null,
+      "axis_y_source_ref": null,
+      "axis_z_source_ref": null,
+      "id": "arm::deck",
+      "kind": "region",
+      "origin": [
+        0.0,
+        0.13999999999999999,
+        0.05
+      ],
+      "origin_x_source_ref": null,
+      "origin_y_source_ref": null,
+      "origin_z_source_ref": null,
+      "region_form": "subsurf",
+      "region_host": "blade",
+      "region_u0": 0.0,
+      "region_u1": 1.0,
+      "region_v0": 0.0,
+      "region_v1": 1.0,
+      "right": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "source_ref": {
+        "col": 3,
+        "end_col": 51,
+        "end_line": 15,
+        "kind": "anchor",
+        "line": 15,
+        "name": "deck",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      },
+      "up": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "up_x_source_ref": null,
+      "up_y_source_ref": null,
+      "up_z_source_ref": null
+    }
+  ],
+  "channels": [],
+  "drivers": {
+    "turn": [
+      "open"
+    ]
+  },
+  "edges": [
+    {
+      "child": "panel",
+      "host_part": null,
+      "kind": "attach",
+      "parent": "hub",
+      "part": null
+    },
+    {
+      "child": "arm",
+      "host_part": null,
+      "kind": "attach",
+      "parent": "hub",
+      "part": null
+    },
+    {
+      "child": "open",
+      "host_part": null,
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "lid"
+    },
+    {
+      "child": "lid",
+      "host_part": null,
+      "kind": "part-owner",
+      "parent": "open",
+      "part": "lid"
+    },
+    {
+      "child": "ribs",
+      "host_part": null,
+      "kind": "part-owner",
+      "parent": "open",
+      "part": "ribs"
+    },
+    {
+      "child": "studs",
+      "host_part": "studs",
+      "kind": "instance-parent",
+      "parent": "panel",
+      "part": null
+    },
+    {
+      "child": "studs::0__pin",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::0__pin"
+    },
+    {
+      "child": "studs::0__flag",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::0__flag"
+    },
+    {
+      "child": "studs::1__pin",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::1__pin"
+    },
+    {
+      "child": "studs::1__flag",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::1__flag"
+    },
+    {
+      "child": "studs::0__swing",
+      "host_part": "studs",
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "studs::0__flag"
+    },
+    {
+      "child": "studs::0__swing",
+      "host_part": "studs",
+      "kind": "instance-root-joint",
+      "parent": "studs",
+      "part": "studs::0__flag"
+    },
+    {
+      "child": "studs::1__swing",
+      "host_part": "studs",
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "studs::1__flag"
+    },
+    {
+      "child": "studs::1__swing",
+      "host_part": "studs",
+      "kind": "instance-root-joint",
+      "parent": "studs",
+      "part": "studs::1__flag"
+    },
+    {
+      "child": "studs::0__flag",
+      "host_part": "studs",
+      "kind": "part-owner",
+      "parent": "studs::0__swing",
+      "part": "studs::0__flag"
+    },
+    {
+      "child": "studs::1__flag",
+      "host_part": "studs",
+      "kind": "part-owner",
+      "parent": "studs::1__swing",
+      "part": "studs::1__flag"
+    },
+    {
+      "child": "arm",
+      "host_part": "arm",
+      "kind": "instance-parent",
+      "parent": "hub",
+      "part": null
+    },
+    {
+      "child": "arm::foot",
+      "host_part": "arm",
+      "kind": "instance-part",
+      "parent": "arm",
+      "part": "arm::foot"
+    },
+    {
+      "child": "arm::blade",
+      "host_part": "arm",
+      "kind": "instance-part",
+      "parent": "arm",
+      "part": "arm::blade"
+    }
+  ],
+  "finishes": [],
+  "instances": [
+    {
+      "id": "studs",
+      "parent_joint": null,
+      "parent_part": "panel",
+      "source_ref": {
+        "col": 3,
+        "end_col": 110,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "studs",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "id": "arm",
+      "parent_joint": null,
+      "parent_part": "hub",
+      "source_ref": {
+        "col": 3,
+        "end_col": 23,
+        "end_line": 28,
+        "kind": "part",
+        "line": 28,
+        "name": "arm",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    }
+  ],
+  "joints": [
+    {
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "a",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        1.5
+      ],
+      "drivers": [
+        "turn"
+      ],
+      "id": "open",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": "frame",
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": {
+        "col": 3,
+        "end_col": 105,
+        "end_line": 32,
+        "kind": "joint",
+        "line": 32,
+        "name": "open",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      },
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "lid",
+      "path_pieces": null,
+      "pivot": [
+        0.0,
+        -0.2,
+        0.3
+      ],
+      "rest": 0.4,
+      "source_ref": {
+        "col": 3,
+        "end_col": 105,
+        "end_line": 32,
+        "kind": "joint",
+        "line": 32,
+        "name": "open",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "-1"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "-1/5"
+          ],
+          [
+            "rat",
+            "3/10"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "2/5"
+        ]
+      }
+    },
+    {
+      "axis": [
+        0.0,
+        -0.005910404133226791,
+        0.01910672978251212
+      ],
+      "cyclic": false,
+      "dof": "studs::0__a",
+      "dof_kind": null,
+      "domain": [
+        -1.0,
+        0.0
+      ],
+      "drivers": [],
+      "id": "studs::0__swing",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "studs::0__flag",
+      "path_pieces": null,
+      "pivot": [
+        0.35,
+        -0.1420968717931644,
+        0.020791186567012922
+      ],
+      "rest": -0.5,
+      "source_ref": {
+        "col": 3,
+        "end_col": 110,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "studs",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      },
+      "x": {
+        "rest": [
+          "rat",
+          "-1/2"
+        ]
+      }
+    },
+    {
+      "axis": [
+        0.0,
+        -0.005910404133226791,
+        0.01910672978251212
+      ],
+      "cyclic": false,
+      "dof": "studs::1__a",
+      "dof_kind": null,
+      "domain": [
+        -1.0,
+        0.0
+      ],
+      "drivers": [],
+      "id": "studs::1__swing",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "studs::1__flag",
+      "path_pieces": null,
+      "pivot": [
+        0.55,
+        -0.1420968717931644,
+        0.020791186567012922
+      ],
+      "rest": -0.5,
+      "source_ref": {
+        "col": 3,
+        "end_col": 110,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "studs",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      },
+      "x": {
+        "rest": [
+          "rat",
+          "-1/2"
+        ]
+      }
+    }
+  ],
+  "param_values": {},
+  "params": {
+    "turn": {
+      "default": 0.4,
+      "domain": [
+        0.0,
+        1.5
+      ],
+      "kind": "angle"
+    }
+  },
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "box",
+        "params": {
+          "max": [
+            [
+              "rat",
+              "1/5"
+            ],
+            [
+              "rat",
+              "1/5"
+            ],
+            [
+              "rat",
+              "1/5"
+            ]
+          ],
+          "min": [
+            [
+              "rat",
+              "-1/5"
+            ],
+            [
+              "rat",
+              "-1/5"
+            ],
+            [
+              "rat",
+              "-1/5"
+            ]
+          ]
+        }
+      },
+      "id": "hub",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 23,
+        "end_line": 20,
+        "kind": "part",
+        "line": 20,
+        "name": "hub",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": "hub",
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/4"
+              ],
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "3/20"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/4"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-3/20"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.45,
+            0.0,
+            0.955336489125606,
+            -0.29552020666133955,
+            -0.08000000000000002,
+            0.0,
+            0.29552020666133955,
+            0.955336489125606,
+            0.039999999999999994,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "panel",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 38,
+        "end_line": 21,
+        "kind": "part",
+        "line": 21,
+        "name": "panel",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Group",
+          "items": [
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/25"
+                    ],
+                    [
+                      "rat",
+                      "3/100"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/25"
+                    ],
+                    [
+                      "rat",
+                      "-3/100"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  -0.12,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  -1.0,
+                  0.0,
+                  0.05,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/25"
+                    ],
+                    [
+                      "rat",
+                      "3/100"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/25"
+                    ],
+                    [
+                      "rat",
+                      "-3/100"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  -1.0,
+                  0.0,
+                  0.05,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/25"
+                    ],
+                    [
+                      "rat",
+                      "3/100"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/25"
+                    ],
+                    [
+                      "rat",
+                      "-3/100"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.12,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  -1.0,
+                  0.0,
+                  0.05,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/25"
+                    ],
+                    [
+                      "rat",
+                      "3/100"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/25"
+                    ],
+                    [
+                      "rat",
+                      "-3/100"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  -0.12,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  -1.0,
+                  0.0,
+                  -0.050000000000000024,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/25"
+                    ],
+                    [
+                      "rat",
+                      "3/100"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/25"
+                    ],
+                    [
+                      "rat",
+                      "-3/100"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  -1.0,
+                  0.0,
+                  -0.050000000000000024,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/25"
+                    ],
+                    [
+                      "rat",
+                      "3/100"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/25"
+                    ],
+                    [
+                      "rat",
+                      "-3/100"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.12,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  -1.0,
+                  0.0,
+                  -0.050000000000000024,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            }
+          ],
+          "rig": null,
+          "stamps": []
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.45,
+            0.0,
+            0.955336489125606,
+            -0.29552020666133955,
+            -0.08000000000000002,
+            0.0,
+            0.29552020666133955,
+            0.955336489125606,
+            0.039999999999999994,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "cells",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "cells",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Group",
+          "items": [
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/200"
+                    ],
+                    [
+                      "rat",
+                      "1/200"
+                    ],
+                    [
+                      "rat",
+                      "1/250"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/200"
+                    ],
+                    [
+                      "rat",
+                      "-1/200"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  -0.015,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.026000000000000002,
+                  0.0,
+                  -1.0,
+                  0.0,
+                  -6.938893903907228e-18,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/200"
+                    ],
+                    [
+                      "rat",
+                      "1/200"
+                    ],
+                    [
+                      "rat",
+                      "1/250"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/200"
+                    ],
+                    [
+                      "rat",
+                      "-1/200"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.015,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.026000000000000002,
+                  0.0,
+                  -1.0,
+                  0.0,
+                  -6.938893903907228e-18,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            }
+          ],
+          "rig": null,
+          "stamps": []
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.45,
+            0.0,
+            0.955336489125606,
+            -0.29552020666133955,
+            -0.08000000000000002,
+            0.0,
+            0.29552020666133955,
+            0.955336489125606,
+            0.039999999999999994,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "dots",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 137,
+        "end_line": 25,
+        "kind": "part",
+        "line": 25,
+        "name": "dots",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": "panel",
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "1/25"
+                ],
+                "r": [
+                  "rat",
+                  "1/125"
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "1/50"
+                  ]
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              -0.1,
+              0.0,
+              0.0,
+              -1.0,
+              -0.02,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.45,
+            0.0,
+            0.955336489125606,
+            -0.29552020666133955,
+            -0.08000000000000002,
+            0.0,
+            0.29552020666133955,
+            0.955336489125606,
+            0.039999999999999994,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "studs::0__pin",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 110,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "studs",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": "panel",
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "3/100"
+                ],
+                [
+                  "rat",
+                  "1/500"
+                ],
+                [
+                  "rat",
+                  "1/20"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-1/500"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              -0.1,
+              0.0,
+              0.0,
+              -1.0,
+              -0.02,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.45,
+            0.0,
+            0.955336489125606,
+            -0.29552020666133955,
+            -0.08000000000000002,
+            0.0,
+            0.29552020666133955,
+            0.955336489125606,
+            0.039999999999999994,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "studs::0__flag",
+      "instance": "studs",
+      "owner": "studs::0__swing",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 110,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "studs",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": "panel",
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "1/25"
+                ],
+                "r": [
+                  "rat",
+                  "1/125"
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "1/50"
+                  ]
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.09999999999999998,
+              0.0,
+              0.0,
+              -1.0,
+              -0.02,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.45,
+            0.0,
+            0.955336489125606,
+            -0.29552020666133955,
+            -0.08000000000000002,
+            0.0,
+            0.29552020666133955,
+            0.955336489125606,
+            0.039999999999999994,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "studs::1__pin",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 110,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "studs",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": "panel",
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "3/100"
+                ],
+                [
+                  "rat",
+                  "1/500"
+                ],
+                [
+                  "rat",
+                  "1/20"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-1/500"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.09999999999999998,
+              0.0,
+              0.0,
+              -1.0,
+              -0.02,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.45,
+            0.0,
+            0.955336489125606,
+            -0.29552020666133955,
+            -0.08000000000000002,
+            0.0,
+            0.29552020666133955,
+            0.955336489125606,
+            0.039999999999999994,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "studs::1__flag",
+      "instance": "studs",
+      "owner": "studs::1__swing",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 110,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "studs",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Group",
+            "items": [
+              {
+                "$": "Xf",
+                "child": {
+                  "$": "Prim",
+                  "kind": "box",
+                  "params": {
+                    "max": [
+                      [
+                        "rat",
+                        "1/100"
+                      ],
+                      [
+                        "rat",
+                        "1/100"
+                      ],
+                      [
+                        "rat",
+                        "1/100"
+                      ]
+                    ],
+                    "min": [
+                      [
+                        "rat",
+                        "-1/100"
+                      ],
+                      [
+                        "rat",
+                        "-1/100"
+                      ],
+                      [
+                        "rat",
+                        "-1/100"
+                      ]
+                    ]
+                  }
+                },
+                "mat": {
+                  "$": "Mat4",
+                  "m": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    -0.1,
+                    0.0,
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                    0.15,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                },
+                "place": true
+              },
+              {
+                "$": "Xf",
+                "child": {
+                  "$": "Prim",
+                  "kind": "box",
+                  "params": {
+                    "max": [
+                      [
+                        "rat",
+                        "1/100"
+                      ],
+                      [
+                        "rat",
+                        "1/100"
+                      ],
+                      [
+                        "rat",
+                        "1/100"
+                      ]
+                    ],
+                    "min": [
+                      [
+                        "rat",
+                        "-1/100"
+                      ],
+                      [
+                        "rat",
+                        "-1/100"
+                      ],
+                      [
+                        "rat",
+                        "-1/100"
+                      ]
+                    ]
+                  }
+                },
+                "mat": {
+                  "$": "Mat4",
+                  "m": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.09999999999999998,
+                    0.0,
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                    0.15,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                },
+                "place": true
+              }
+            ],
+            "rig": null,
+            "stamps": []
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "3/100"
+                ]
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.45,
+            0.0,
+            0.955336489125606,
+            -0.29552020666133955,
+            -0.08000000000000002,
+            0.0,
+            0.29552020666133955,
+            0.955336489125606,
+            0.039999999999999994,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "lifted",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 123,
+        "end_line": 27,
+        "kind": "part",
+        "line": 27,
+        "name": "lifted",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.0,
+        0.03
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 123,
+        "end_line": 27,
+        "kind": "part",
+        "line": 27,
+        "name": "lifted",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": "hub",
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/20"
+              ],
+              [
+                "rat",
+                "1/20"
+              ],
+              [
+                "rat",
+                "1/50"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/20"
+              ],
+              [
+                "rat",
+                "-1/20"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.12000000000000002,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.2,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "arm::foot",
+      "instance": "arm",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 12,
+        "kind": "part",
+        "line": 12,
+        "name": "foot",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": "hub",
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "3/10"
+              ],
+              [
+                "rat",
+                "1/20"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "1/50"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.12000000000000002,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.2,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "arm::blade",
+      "instance": "arm",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 60,
+        "end_line": 13,
+        "kind": "part",
+        "line": 13,
+        "name": "blade",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Group",
+          "items": [
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "3/500"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-3/500"
+                    ],
+                    [
+                      "rat",
+                      "-3/500"
+                    ],
+                    [
+                      "rat",
+                      "-3/500"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  -0.012,
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.13999999999999999,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.05,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "3/500"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-3/500"
+                    ],
+                    [
+                      "rat",
+                      "-3/500"
+                    ],
+                    [
+                      "rat",
+                      "-3/500"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.13999999999999999,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.05,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "3/500"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ],
+                    [
+                      "rat",
+                      "3/500"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-3/500"
+                    ],
+                    [
+                      "rat",
+                      "-3/500"
+                    ],
+                    [
+                      "rat",
+                      "-3/500"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.012000000000000002,
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.13999999999999999,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.05,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            }
+          ],
+          "rig": null,
+          "stamps": []
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.12000000000000002,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.2,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "beads",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 101,
+        "end_line": 30,
+        "kind": "part",
+        "line": 30,
+        "name": "beads",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "3/20"
+              ],
+              [
+                "rat",
+                "3/10"
+              ],
+              [
+                "rat",
+                "1/50"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-3/20"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            0.0,
+            0.0,
+            -1.0,
+            0.0,
+            -1.0,
+            0.0,
+            0.0,
+            -0.2,
+            0.0,
+            1.0,
+            0.0,
+            0.3,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "lid",
+      "instance": null,
+      "owner": "open",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 51,
+        "end_line": 31,
+        "kind": "part",
+        "line": 31,
+        "name": "lid",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Group",
+          "items": [
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/100"
+                    ],
+                    [
+                      "rat",
+                      "1/10"
+                    ],
+                    [
+                      "rat",
+                      "1/100"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/100"
+                    ],
+                    [
+                      "rat",
+                      "-1/10"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  -0.08,
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.15,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/100"
+                    ],
+                    [
+                      "rat",
+                      "1/10"
+                    ],
+                    [
+                      "rat",
+                      "1/100"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/100"
+                    ],
+                    [
+                      "rat",
+                      "-1/10"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.15,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/100"
+                    ],
+                    [
+                      "rat",
+                      "1/10"
+                    ],
+                    [
+                      "rat",
+                      "1/100"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/100"
+                    ],
+                    [
+                      "rat",
+                      "-1/10"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.07999999999999997,
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.15,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            }
+          ],
+          "rig": null,
+          "stamps": []
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            0.0,
+            0.0,
+            -1.0,
+            0.0,
+            -1.0,
+            0.0,
+            0.0,
+            -0.2,
+            0.0,
+            1.0,
+            0.0,
+            0.3,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "ribs",
+      "instance": null,
+      "owner": "open",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 128,
+        "end_line": 33,
+        "kind": "part",
+        "line": 33,
+        "name": "ribs",
+        "path": "aitna/assets/lib/layout_carry_probe.aitna"
+      }
+    }
+  ],
+  "shape": "layout_carry_probe",
+  "skips": [],
+  "source": "aitna/assets/lib/layout_carry_probe.aitna"
+}
