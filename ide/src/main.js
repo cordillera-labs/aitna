@@ -92,6 +92,7 @@ import { callWorker, respawnClient, spawnClient } from "../shared/worker-client.
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
 import { CHAT_STORE, createChats } from "./agent/chats.js";
+import { createFailures } from "./agent/failures.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { scrubbed } from "./number-scrub.js";
@@ -4048,7 +4049,8 @@ function installModalBehavior(bg, close) {
 function showModal(bg, initialFocus) {
   modalFocusReturn.set(bg, document.activeElement);
   bg.hidden = false;
-  requestAnimationFrame(() => initialFocus?.focus());
+  // At once: a frame later the person can be in a field of the window, or press a key.
+  initialFocus?.focus();
 }
 
 function hideModal(bg) {
@@ -7322,12 +7324,14 @@ const PHONE_PANES = ["agent", "motion"];                  // on a desktop they h
 const PANES = ["source", "tree", "variants", "history", ...PHONE_PANES];
 const layout = {
   editorW: 480, sideW: 340, editorHidden: false, editorTab: "source", drawer: "closed",
+  drawerOpen: 0.48,         // the part of the height that an open drawer has
 };
 try {
   const s = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null");
   if (s && typeof s === "object") {
     if (s.editorW > 0) layout.editorW = s.editorW;
     if (s.sideW > 0) layout.sideW = s.sideW;
+    if (s.drawerOpen > 0.1 && s.drawerOpen < 1) layout.drawerOpen = s.drawerOpen;
     layout.editorHidden = !!s.editorHidden;
     if (PANES.includes(s.editorTab)) layout.editorTab = s.editorTab;
   }
@@ -7340,6 +7344,7 @@ function applyLayout() {
     (layout.editorHidden ? 32 : Math.max(180, layout.editorW)) + "px");
   L.style.setProperty("--col-side-open", layout.sideW + "px");
   L.classList.toggle("editor-hidden", layout.editorHidden);
+  L.style.setProperty("--drawer-open", `${layout.drawerOpen * 100}%`);
   L.dataset.drawer = layout.drawer;
   $("drawer-grip").setAttribute("aria-expanded", String(layout.drawer !== "closed"));
   markTabs();
@@ -7364,15 +7369,17 @@ dragDrawer($("drawer-grip"), {
   state: () => layout.drawer,
   heights: () => {
     const full = $("layout").clientHeight;
-    return { closed: $("drawer-grip").offsetHeight + $("editor-rail").offsetHeight, half: full * 0.48, full };
+    return { closed: $("drawer-grip").offsetHeight + $("editor-rail").offsetHeight, half: full * layout.drawerOpen, full, now: $("editor-pane").offsetHeight };
   },
   show: (height) => {
     const style = $("layout").style;
     if (height == null) style.removeProperty("--drawer"); else style.setProperty("--drawer", `${height}px`);
   },
-  set: (state) => {
+  set: (state, height) => {
     if (state !== "closed" && layout.editorTab === "source" && layout.drawer === "closed") setPaneView("variants", true);
+    if (state === "half" && height) layout.drawerOpen = height / $("layout").clientHeight;
     setDrawer(state);
+    persistLayout();
   },
 });
 
@@ -7808,6 +7815,7 @@ const agentPanel = installAgentPanel({
   modal: { install: installModalBehavior, show: showModal, hide: hideModal },
   reveal: showChat,
   chats: createChats(browserStore(CHAT_STORE)),
+  failures: createFailures({ storage: (() => { try { return window.localStorage; } catch { return null; } })() }),
   // A chat opens with its design. A design from a share link, or one that was deleted, is not here.
   openDesign: async (path) => {
     if (isShared(path)) return;
@@ -8539,6 +8547,10 @@ window.__ideTest = {
   async rebuildChannelTest() {
     const waits = compileTimer != null;
     clearTimeout(compileTimer);
+    // A rebuild that the channel has in its queue would overtake this one.
+    clearTimeout(geometryChannelTimer);
+    geometryChannelTimer = null;
+    geometryChannelPending = false;
     await recompile({ background: true });
     if (waits) scheduleCompile();
   },
@@ -9617,6 +9629,9 @@ async function saveChats(all) {
 }
 for (const button of document.querySelectorAll("[data-chats]")) {
   button.addEventListener("click", mobileAction(() => saveChats(button.dataset.chats === "all")));
+}
+for (const button of document.querySelectorAll("[data-failures]")) {
+  button.addEventListener("click", mobileAction(() => agentPanel.openFailures()));
 }
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
 $("mobile-export-history-btn")?.addEventListener("click", mobileAction(saveHistoryFile));

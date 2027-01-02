@@ -61,7 +61,7 @@
     display: grid; grid-template: minmax(0, 1fr) var(--drawer, var(--tabs)) / minmax(0, 1fr);
     height: calc(100dvh - var(--bar) - var(--banner, 0px) - var(--keys, 0px));
   }
-  #layout[data-drawer="half"] { grid-template-rows: minmax(0, 1fr) var(--drawer, 48%); }
+  #layout[data-drawer="half"] { grid-template-rows: minmax(0, 1fr) var(--drawer, var(--drawer-open, 48%)); }
   #layout[data-drawer="full"], #layout.writing { grid-template-rows: minmax(0, 1fr) var(--drawer, 100%); }
   /* A banner is in the flow of the page, above the layout. */
   body:has(:is(#shared-banner, #update-banner):not([hidden])) { --banner: 32px; }
@@ -161,6 +161,10 @@
   #chat-jump { min-height: 40px; border-radius: 20px; font-size: 14px; }
   .chat-raw summary { min-height: 40px; align-content: center; }
   .chat-raw pre { font-size: 12px; }
+  .failures-list { font-size: 14px; }
+  .failures-row summary { min-height: 48px; align-content: center; }
+  .failures-row summary span, .failures-row > p, .failures-none { font-size: 13px; }
+  .failures-modal button, .chat-failures { min-height: 40px; padding: 0 16px; font-size: 14px; }
   #chat-input-row { padding: 8px 12px; gap: 8px; }
   #chat-input { min-height: 72px; padding: 8px 10px; }
   #chat-go { width: 128px; }
@@ -212,7 +216,9 @@
   /* ------------------------------------------------ the tab of the history */
   .hist-strip { max-height: 58%; padding: 8px 10px 10px; }
   .hist-strip button, .hist-chip { min-height: 40px; }
+  .hist-strip .hist-fold { width: 40px; font-size: 18px; }
   .hist-head { padding: 4px 16px; }
+  .hist-zoom button { min-width: 44px; min-height: 40px; font-size: 15px; }
   #look-bar { top: 8px; left: 8px; right: 8px; max-width: none; }
   #look-bar button { min-height: 40px; }
   #look-text { flex: 1 1 100%; }
@@ -238,9 +244,9 @@
   #staged-note { display: none; }
   #staged-bar button { min-height: 40px; padding: 0 14px; font-size: 14px; }
   #staged-bar .staged-warn { padding: 6px 10px; background: var(--panel); border-radius: 3px; }
-  #explosion-bar { position: absolute; z-index: 7; top: 8px; left: 8px; max-width: calc(100% - 72px); min-height: 40px; }
-  #xray-bar { position: absolute; z-index: 7; top: 56px; left: 8px; right: 64px; border-radius: 4px; }
-  #explosion-bar[hidden] + #xray-bar { top: 8px; }
+  #explosion-bar { display: none; }                     /* it is the first thing of the Motion tab */
+  #xray-bar { position: absolute; z-index: 7; top: 8px; left: 8px; right: 64px; border-radius: 4px; }
+  #view-pane:has(#look-bar:not([hidden])) #xray-bar { top: 112px; }
   #xray-bar button { min-width: 40px; min-height: 40px; }
   #vtoolbar { top: 10px; right: 10px; gap: 8px; }
   #vtoolbar button { width: 44px; height: 44px; padding: 0; }
