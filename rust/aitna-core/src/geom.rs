@@ -20,7 +20,7 @@ use crate::mat4::{DirLaw, Mat4, Vec3};
 pub type Aabb = ([f64; 3], [f64; 3]);
 
 /// A `params` scalar with a default (`q.get(key, default)`).
-fn pf(params: &Value, key: &str, default: f64) -> f64 {
+pub(crate) fn geom_param(params: &Value, key: &str, default: f64) -> f64 {
     params.get(key).and_then(Value::as_f64).unwrap_or(default)
 }
 
@@ -144,34 +144,34 @@ pub fn prim_aabb(kind: &str, params: &Value) -> Option<Aabb> {
     match kind {
         "box" => Some((pv3(params, "min")?, pv3(params, "max")?)),
         "cyl" | "prism" => {
-            let r = pf(params, "r", 0.5);
-            let h = pf(params, "h", 1.0);
+            let r = geom_param(params, "r", 0.5);
+            let h = geom_param(params, "h", 1.0);
             Some(([-r, -r, -h / 2.0], [r, r, h / 2.0]))
         }
         "cone" => {
-            let r = pf(params, "r0", 0.5).max(pf(params, "r1", 0.0));
-            let h = pf(params, "h", 1.0);
+            let r = geom_param(params, "r0", 0.5).max(geom_param(params, "r1", 0.0));
+            let h = geom_param(params, "h", 1.0);
             Some(([-r, -r, -h / 2.0], [r, r, h / 2.0]))
         }
         "sphere" => {
-            let r = pf(params, "r", 0.5);
+            let r = geom_param(params, "r", 0.5);
             Some(([-r, -r, -r], [r, r, r]))
         }
         "disc" | "ngon" => {
-            let r = pf(params, "r", 0.5);
+            let r = geom_param(params, "r", 0.5);
             Some(([-r, -r, 0.0], [r, r, 0.0]))
         }
         "annulus" => {
-            let r = pf(params, "outer", 0.5);
+            let r = geom_param(params, "outer", 0.5);
             Some(([-r, -r, 0.0], [r, r, 0.0]))
         }
         "sector" => {
-            let r = pf(params, "r", 0.5);
+            let r = geom_param(params, "r", 0.5);
             Some(([-r, -r, 0.0], [r, r, 0.0]))
         }
         "quad" => {
-            let w = pf(params, "w", 1.0);
-            let h = pf(params, "h", 1.0);
+            let w = geom_param(params, "w", 1.0);
+            let h = geom_param(params, "h", 1.0);
             Some(([-w / 2.0, -h / 2.0, 0.0], [w / 2.0, h / 2.0, 0.0]))
         }
         "polygon" => {
@@ -306,14 +306,14 @@ fn reach(geo: &Geo, d: Vec3) -> Option<f64> {
     let point = |p: &Value| [0, 1, 2].map(|k| p.get(k).and_then(Value::as_f64).unwrap_or(0.0));
     match geo {
         Geo::Prim { kind, params, .. } => match kind.as_str() {
-            "cyl" => Some(flat * pf(params, "r", 0.5) + d[2].abs() * pf(params, "h", 1.0) / 2.0),
+            "cyl" => Some(flat * geom_param(params, "r", 0.5) + d[2].abs() * geom_param(params, "h", 1.0) / 2.0),
             "cone" => {
-                let up = d[2] * pf(params, "h", 1.0) / 2.0;
-                Some((flat * pf(params, "r0", 0.5) - up).max(flat * pf(params, "r1", 0.0) + up))
+                let up = d[2] * geom_param(params, "h", 1.0) / 2.0;
+                Some((flat * geom_param(params, "r0", 0.5) - up).max(flat * geom_param(params, "r1", 0.0) + up))
             }
-            "sphere" => Some(dot(d).sqrt() * pf(params, "r", 0.5)),
-            "disc" => Some(flat * pf(params, "r", 0.5)),
-            "annulus" => Some(flat * pf(params, "outer", 0.5)),
+            "sphere" => Some(dot(d).sqrt() * geom_param(params, "r", 0.5)),
+            "disc" => Some(flat * geom_param(params, "r", 0.5)),
+            "annulus" => Some(flat * geom_param(params, "outer", 0.5)),
             "polygon" => {
                 let pts = params.get("pts")?.as_array()?;
                 pts.iter().fold(None, |far, p| most(far, Some(dot(point(p)))))
@@ -389,7 +389,7 @@ pub(crate) fn prim_rim(kind: &str, params: &Value) -> Option<Vec<Vec3>> {
     use std::f64::consts::PI;
     match kind {
         "disc" => {
-            let r = pf(params, "r", 0.5);
+            let r = geom_param(params, "r", 0.5);
             let seg = 48usize;
             Some(
                 (0..=seg)
@@ -401,8 +401,8 @@ pub(crate) fn prim_rim(kind: &str, params: &Value) -> Option<Vec<Vec3>> {
             )
         }
         "quad" => {
-            let w = pf(params, "w", 1.0) / 2.0;
-            let h = pf(params, "h", 1.0) / 2.0;
+            let w = geom_param(params, "w", 1.0) / 2.0;
+            let h = geom_param(params, "h", 1.0) / 2.0;
             Some(vec![
                 [-w, -h, 0.0],
                 [w, -h, 0.0],
@@ -412,7 +412,7 @@ pub(crate) fn prim_rim(kind: &str, params: &Value) -> Option<Vec<Vec3>> {
             ])
         }
         "ngon" => {
-            let r = pf(params, "r", 0.5);
+            let r = geom_param(params, "r", 0.5);
             let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
             let seg = (sides as i64).max(3) as usize;
             Some(polygon_ring(seg, r))
@@ -426,9 +426,9 @@ pub(crate) fn prim_rim(kind: &str, params: &Value) -> Option<Vec<Vec3>> {
             // its own to start from). The arc portion samples at
             // `pathmath::ARC_STEPS` — the VALUE-layer `arc` convention, not the
             // mesher's adaptive `_bm_sector` segment count.
-            let r = pf(params, "r", 0.5);
-            let a0 = pf(params, "a0", 0.0);
-            let a1 = pf(params, "a1", 2.0 * PI);
+            let r = geom_param(params, "r", 0.5);
+            let a0 = geom_param(params, "a0", 0.0);
+            let a1 = geom_param(params, "a1", 2.0 * PI);
             let steps = crate::pathmath::ARC_STEPS;
             let mut pts: Vec<Vec3> = (0..=steps)
                 .map(|i| {
@@ -455,15 +455,15 @@ pub(crate) fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> 
     match kind {
         "disc" => Some(vec![Piece::Arc {
             center: [0.0, 0.0, 0.0],
-            radius: pf(params, "r", 0.5),
+            radius: geom_param(params, "r", 0.5),
             a0: 0.0,
             a1: 2.0 * PI,
             u: ux,
             v: vy,
         }]),
         "quad" => {
-            let w = pf(params, "w", 1.0) / 2.0;
-            let h = pf(params, "h", 1.0) / 2.0;
+            let w = geom_param(params, "w", 1.0) / 2.0;
+            let h = geom_param(params, "h", 1.0) / 2.0;
             Some(line_pieces(&[
                 [-w, -h, 0.0],
                 [w, -h, 0.0],
@@ -475,15 +475,15 @@ pub(crate) fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> 
         "ngon" => {
             // a regular polygon is EXACTLY its own edges — the vertices sit on
             // the circumcircle, so the rim is a line piece per side, not an arc.
-            let r = pf(params, "r", 0.5);
+            let r = geom_param(params, "r", 0.5);
             let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
             let seg = (sides as i64).max(3) as usize;
             Some(line_pieces(&polygon_ring(seg, r)))
         }
         "sector" => {
-            let r = pf(params, "r", 0.5);
-            let a0 = pf(params, "a0", 0.0);
-            let a1 = pf(params, "a1", 2.0 * PI);
+            let r = geom_param(params, "r", 0.5);
+            let a0 = geom_param(params, "a0", 0.0);
+            let a1 = geom_param(params, "a1", 2.0 * PI);
             let o = [0.0, 0.0, 0.0];
             let rim = |a: f64| [r * libm::cos(a), r * libm::sin(a), 0.0];
             Some(vec![

@@ -128,6 +128,45 @@ pub(crate) fn refd_names(e: &Expr, out: &mut HashSet<String>) {
     }
 }
 
+/// `refgraph.free_names`: [`refd_names`] without a name that a closure, a `fn` or a block inside
+/// `e` binds itself. A block binds its locals in order, so the value of a `let` still reads the
+/// name outside.
+pub(crate) fn free_names(e: &Expr, out: &mut HashSet<String>) {
+    match &e.kind {
+        ExprKind::Name(id) => {
+            out.insert(id.clone());
+        }
+        ExprKind::Closure { params, body } => {
+            let mut bound: HashSet<&str> = params.iter().map(|(p, _)| p.as_str()).collect();
+            let mut add = |e: &Expr, bound: &HashSet<&str>, own: &[(String, Option<String>)]| {
+                let mut names = HashSet::new();
+                free_names(e, &mut names);
+                out.extend(names.into_iter().filter(|n| !bound.contains(n.as_str()) && own.iter().all(|(p, _)| p != n)));
+            };
+            for local in &body.locals {
+                match &local.kind {
+                    StmtKind::Let { name, value, .. } => {
+                        add(value, &bound, &[]);
+                        bound.insert(name);
+                    }
+                    StmtKind::Fn { name, params, body, defaults, .. } => {
+                        defaults.iter().for_each(|(_, e)| add(e, &bound, &[]));
+                        add(body, &bound, params);
+                        bound.insert(name);
+                    }
+                    _ => {}
+                }
+            }
+            add(&body.result, &bound, &[]);
+        }
+        _ => {
+            let mut kids = Vec::new();
+            expr_children(e, &mut kids);
+            kids.into_iter().for_each(|c| free_names(c, out));
+        }
+    }
+}
+
 /// `refgraph.defmap` — `name → defining expression` for the shape-body bindings
 /// whose coordinates thread a dependency: `let` / `part` / `anchor` / `surface`
 /// (matching the reference's `LetStmt`/`PartStmt`/`AnchorStmt`/`SurfaceStmt`).

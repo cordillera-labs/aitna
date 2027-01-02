@@ -2146,18 +2146,18 @@ impl Sem {
                 _ => None,
             })
             .collect();
-        // graph[n] = (refd_names(e) ∩ keys(binds)) − double_sided_names(e), as a
+        // graph[n] = (free_names(e) ∩ keys(binds)) − double_sided_names(e), as a
         // deterministic adjacency ordered by `order`. `double_sided front:X back:Y`
         // INTRODUCES X/Y as side-handle binding sites, not references, so they are
         // excluded as out-edges (the `surface X = part.front` binding legitimately
-        // points back at the part). `refd_names` excludes a Call's head (parity
+        // points back at the part). `free_names` excludes a Call's head (parity
         // with the reference's `_names_in`, whose `A.Call.head` is a string, not an
         // `A.Name`), so a head that happens to match a binding is not an edge.
         let mut graph: HashMap<&str, Vec<&str>> = HashMap::new();
         for &n in &order {
             let e = binds[n];
             let mut refs: HashSet<String> = HashSet::new();
-            refd_names(e, &mut refs);
+            crate::tree::free_names(e, &mut refs);
             let mut ds_vec: Vec<String> = Vec::new();
             double_sided_names(e, &mut ds_vec);
             let ds: HashSet<String> = ds_vec.into_iter().collect();
@@ -20399,6 +20399,22 @@ mod tests {
             msg,
             "binding cycle through 'x' — the let/part/surface graph must be acyclic (§11)"
         );
+    }
+
+    #[test]
+    fn a_name_that_a_closure_binds_is_no_edge_of_the_graph() {
+        // AF-530. The value of a local still reads the name outside
+        let param = "t = shape {\n  part bar = sweep(quad(0.1), scale: { s -> 1 - 0.5 * s }) along segment((0, 0, 0), \
+                     (0, 0, 0.5))\n  part s = sphere(0.1) |> align(cap(at: end) on bar @ center)\n}\n";
+        assert_eq!(constr_msg(param), None);
+        let local = |value: &str| {
+            format!(
+                "t = shape {{\n  let b = linear(count: 2, offset: (1, 0, 0)) of {{ i: index ->\n    let b = {value}\n    \
+                 result cube(0.1)\n  }}\n  part p = b\n}}\n"
+            )
+        };
+        assert_eq!(constr_msg(&local("0.1")), None);
+        assert!(constr_msg(&local("b")).is_some_and(|m| m.contains("binding cycle")));
     }
 
     #[test]

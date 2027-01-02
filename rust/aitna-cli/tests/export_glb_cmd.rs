@@ -195,11 +195,9 @@ fn invalid_texture_size_is_rejected_before_any_output() {
     assert!(!out.exists());
 }
 
-/// A finish the exporter cannot apply is a WARNING: the GLB still ships, the
-/// exit code stays 0, and stderr plus the JSON review name the part, the
-/// reason and the source line of the `finish` statement.
+/// A `finish` of `tubular on` a ring paints its wall, and no finish is lost.
 #[test]
-fn export_reports_a_finish_it_could_not_apply() {
+fn a_finish_on_the_wall_of_a_ring_is_in_the_file() {
     let out = output("halo_ring");
     let _ = std::fs::remove_file(&out);
     let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
@@ -210,33 +208,16 @@ fn export_reports_a_finish_it_could_not_apply() {
         .arg("--json")
         .output()
         .expect("launch aitna");
-    assert!(
-        result.status.success(),
-        "a dropped finish must not fail the export"
-    );
-    assert!(out.exists(), "the GLB still ships");
+    assert!(result.status.success());
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(
-        stderr.contains("warning W-FINISH-DROPPED"),
-        "stderr: {stderr}"
-    );
-    assert!(stderr.contains("`torus_body`"), "stderr: {stderr}");
-    assert!(
-        stderr.contains("halo_ring.aitna:"),
-        "stderr names the span: {stderr}"
-    );
+    assert!(!stderr.contains("W-FINISH-DROPPED"), "stderr: {stderr}");
     let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
-    let dropped: Vec<_> = report["advisories"]
+    let lost = |a: &serde_json::Value| a["code"] == "W-FINISH-DROPPED";
+    assert!(!report["advisories"]
         .as_array()
         .expect("advisories")
         .iter()
-        .filter(|a| a["code"] == "W-FINISH-DROPPED")
-        .collect();
-    assert_eq!(dropped.len(), 1, "{report:?}");
-    assert_eq!(dropped[0]["parts"], serde_json::json!(["torus_body"]));
-    assert!(dropped[0]["spans"][0]["line"]
-        .as_u64()
-        .is_some_and(|l| l > 0));
+        .any(lost));
     std::fs::remove_file(out).unwrap();
 }
 
@@ -292,6 +273,42 @@ fn a_lost_part_fails_the_export() {
         let (ok, stderr, file) = export_source(name, &src, &["--allow-partial"]);
         assert!(ok && file.is_some(), "{name}: {stderr}");
         assert!(stderr.contains("warning E-DROP: part `bad`"), "{stderr}");
+    }
+}
+
+/// The sides of a sweep with `scale:` or `twist:` have no places yet. Each use of one stops the build, and
+/// the message says that it is not implemented. A `finish` of all the sides works.
+#[test]
+fn a_place_on_a_tapered_or_twisted_sweep_is_refused() {
+    let uses = [
+        "surface m = quad(0.03) on skin @ (10%, 50%)\n  finish m with: red",
+        "surface m = quad(0.03) on skin @ (10%, 50%)\n  emboss m depth: 0.004",
+        "surface m = quad(0.03) on skin @ (10%, 50%)\n  engrave m depth: 0.004",
+        "surface one = tubular(direction: (0, 1, 0)) on bar\n  finish one with: red",
+        "part knob = sphere(0.01)\n  attach knob to: (skin @ (10%, 50%))",
+        "part knob = sphere(0.01) |> align(skin @ (10%, 50%))",
+        "part knob = grid(rows: 3, cols: 1) on skin of { sphere(0.01) }",
+        "finish skin with: red",
+    ];
+    for law in ["scale: { s -> 1 - 0.5 * s }", "twist: { s -> 1.5 * s }"] {
+        for (i, what) in uses.iter().enumerate() {
+            let src = format!(
+                "let red: Material = material(base_colour: (0.8, 0.1, 0.1))\nt = shape {{\n  part bar = \
+                 sweep(quad(0.1), {law}) along segment((0, 0, 0), (0, 0, 0.5))\n  surface skin = tubular on bar\n  \
+                 {what}\n}}\n"
+            );
+            let (ok, stderr, file) = export_source(&format!("law{i}"), &src, &[]);
+            let works = i == uses.len() - 1;
+            assert_eq!(
+                (ok, file.is_some()),
+                (works, works),
+                "{law} {what}: {stderr}"
+            );
+            assert!(
+                works || stderr.contains("is not implemented yet"),
+                "{law} {what}: {stderr}"
+            );
+        }
     }
 }
 

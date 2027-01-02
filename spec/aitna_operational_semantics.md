@@ -422,7 +422,8 @@ along a rail"), a point `p` of the profile goes to
 - The solid folds where `k·ρ·κ ≥ 1`, with `ρ` the reach of the profile to the inner side and `κ` the
   curvature of the rail. The realizer refuses it.
 - `k = 1` and `φ = 0` for all `s` give the sweep with no law, bit for bit.
-- The wall has no chart yet: `tubular on` it is `E-CAP`. The end caps have one.
+- The wall has no chart yet: a mount, an `attach`, a mark or one side of `tubular on` it is `E-CAP`, and the message says
+  that it is not implemented yet. The build stops. A `finish` of the whole wall needs no chart, so it works. The end caps have a chart.
 
 The IR holds the law as the table `Sweep.law = [[s, k₁, k₂, φ], …]`, sampled in one place
 (`aitna/sweep_law.py::table`, `sweep_law.rs`). It has a row at each sample point of the rail. Between
@@ -1327,14 +1328,20 @@ surface's own construction, so two backends agree. There are **two chart sources
 
 - **Ruled surfaces** (`sweep`/`loft`/`revolve` open-profile) carry §3.4's ordered pair
   `(p₁, p₂)` directly: `u` along the first generator (arc-length-fractional), `v` along the
-  ruling/profile, `n̂ = ∂p₁ × ∂p₂`. Ribbon = (rail, profile); revolved shell = (angle,
-  meridian). Reused, not re-invented. On a ribbon, `χ(u, v) = P(u) + x·X(u) + y·Y(u)`, where `(x, y)` is the point of the
-  profile at `v` of its length, `P(u)` the point of the rail at `u` of its length, and `(X, Y)` the frame that the
-  `sweep` gives the section there. On a smooth rail the frame between two
-  samples is that of the exact surface. A straight run that ends at a corner goes from ring to ring by straight lines, and so does `χ`. So a mount is on the surface also where the profile is beside the rail, upright or
-  curved. `t̂_v` is the tangent of the profile, so a profile that is drawn backwards has its front on the other side. The `sweep` drops the z of an open profile, so its length is that of its `(x, y)`; where that is 0, the ribbon has no normal, and a seat on it is an `E-CAP`. The wall of a swept TUBE keeps the `n̂` of the tube
-  and has an orthogonal basis: `t̂_u` is the rail tangent less its part along `n̂`, and
-  `t̂_v = n̂ × t̂_u`, on the side that goes around the section.
+  ruling/profile, `n̂ = ∂p₁ × ∂p₂`. Revolved shell = (angle, meridian). Reused, not re-invented.
+- **One order for each body with a profile and a length** (RULED 2027-01-01): `u` goes ROUND or ACROSS the
+  profile, and `v` goes ALONG the body. It holds for a cylinder, a cone, a tube, a torus, a loft and a ribbon.
+  `n̂` is the outside of a tube, and on a ribbon the front of §3.4, `∂rail × ∂profile`. The wall of a tube has an
+  orthogonal basis: `t̂_v` is the direction along the body less its part along `n̂`, and `t̂_u = t̂_v × n̂`. On a
+  ribbon the same rule puts `t̂_u`, the X of a copy, against the direction of the profile. The place still goes with it: a
+  larger `u` is farther along the profile.
+- **The place on a ribbon** is `χ(u, v) = P(v) + x·X(v) + y·Y(v)`, where `(x, y)` is the point of the profile at `u` of its
+  length, `P(v)` the point of the rail at `v` of its length, and `(X, Y)` the frame that the `sweep` gives the section there.
+  On a smooth rail the frame between two samples is that of the exact surface. A straight run that ends at a corner goes
+  from ring to ring by straight lines, and so does `χ`. So a mount is on the surface also where the profile is beside the
+  rail, upright or curved. A profile that is drawn backwards has its front on the other side. The `sweep` drops the z of an
+  open profile, so its length is that of its `(x, y)`. Where that is 0, the ribbon has no normal, and a seat on it is an
+  `E-CAP`.
 - **Planar surfaces** (flat primitives, `planar on solid`, planar CSG) take `n̂` from the
   plane + boundary winding and pin `u` from the **same winding**: `t̂_u` = the first
   boundary-edge tangent (`quad`/`ngon`/`polygon`/`fill` — the winding *is* the ordered
@@ -1364,9 +1371,9 @@ surface's own construction, so two backends agree. There are **two chart sources
   The extents are those of the finished surface: a `scale` with a different factor on each axis multiplies `E_u` and `E_v` each by the
   stretch of its own direction. Where that stretch is not the same all over the surface (a cylinder that became an ellipse), the surface is
   `spread`-only and a metric spacing is `E-CAP` at realize.
-  On a ribbon a length along `u` is the arc length of the line `u ↦ χ(u, v)` at the `v` of the copies, and not of the rail.
-  So a row has its written step on each line of a ribbon that bends in its own plane. The rows of a `grid` share their `u`,
-  so with more than one row and more than one column the lines of the rows must have the same lengths, or the
+  On a ribbon a length along `v` is the arc length of the line `v ↦ χ(u, v)` at the `u` of the copies, and not of the rail.
+  So a row has its written step on each line of a ribbon that bends in its own plane. The columns of a `grid` share their `v`,
+  so with more than one row and more than one column the lines of the columns must have the same lengths, or the
   metric `gap:` is `E-CAP` at realize. They do on a ribbon that bends only out of its plane (an arch), and on an upright wall. A `ring` or a
   `radial` has the same rule: on lines of different lengths, its `radius:` is `E-CAP` at realize, because the circle is no circle.
 - **Simply-connected** — no hole falls under the chart. A holed / multiply-connected face
@@ -1386,8 +1393,10 @@ surface's own construction, so two backends agree. There are **two chart sources
 | profile end-cap | `cap on <profile-along-axis solid> at:start\|end` (loft / open-rail sweep / sector `revolve` / `extrude` / cyl·cone·prism) | the profile posed at that END — centre, plane & extent from CONSTRUCTION order (not a user normal), so mount+finish hit the identical face on a rotated / rail-posed / tapered host; a full revolution / closed rail is end-less, a pointed cone has only `at:start`, a cube/sphere/boolean has no construction cap → `E-CAP` | **metric `gap`** |
 | planar cut face | `faces from <halfspace>` (§10) — the single flat face `A ∩\|∖ halfspace` produced | plane clipped to the host AABB's 12 edges: crossing-polygon centroid + extent in the `axis_basis` tangent frame; outward `n̂` sign-corrected for `∩` (−N) vs `∖` (+N) | **metric `gap`** |
 | cylinder wall | `cylindrical on solid` | angle × axis; `E_u=2πr` const | **metric `gap`** |
-| ribbon (generalized cyl.) | `sweep (open profile) along rail`, `loft (open)(open)`, `loft [open, …]` | rail arc-len × profile param; `n̂=∂p₁×∂p₂` | **metric `gap`** if rail arc-len + rigid profile (else `spread`; `gap`⇒`E-CAP` at realize) |
-| swept tube / torus wall | `sweep (closed section) along rail` (mount directly), `tubular on <sweep>` | rail arc-len (`u`) × section-loop perimeter (`v`, **periodic**); radial-outward `n̂`; the section turns along the rail as the wall does, also round the seam of a closed rail; `v`-seam at 0 = the INNER equator (toward the rail's centre of curvature), `v=0.5` = OUTER | **`spread` only** (doubly-curved); `gap`⇒`E-CAP`. `facing:inward` picks a HOLLOW (`annulus`) section's inner wall |
+| ribbon (generalized cyl.) | `sweep (open profile) along rail`, `loft (open)(open)`, `loft [open, …]` | profile param (`u`) × rail arc-len (`v`); `n̂=∂rail×∂profile` | **metric `gap`** if rail arc-len + rigid profile (else `spread`; `gap`⇒`E-CAP` at realize) |
+| sides of a body (tube, square tubing, torus, loft) | `tubular on <sweep \| loft \| extrude \| prism>`, `sweep (closed Path) along rail` (mount directly) | arc length of the outline from its start (`u`, **periodic**) × arc length of the rail, or the `v` of §3.4 on a loft (`v`, periodic when the rail closes); `n̂` outward and square to the facet; the section turns along the rail as the wall does, also round the seam of a closed rail; on a torus `u=0` is the INNER equator (toward the rail's centre of curvature), `u=0.5` the OUTER | **`spread` only** (doubly-curved); `gap`⇒`E-CAP`. `facing:inward` picks a HOLLOW (`annulus`) section's inner wall |
+| one side of such a body | `tubular(direction: d) on <body>` | the part of the row above between two corners (below); `u` goes from corner to corner | **`spread` only** |
+| `tubular` on a round primitive | `tubular on <cyl \| cone>` | the chart of `cylindrical` or `conical` | **`spread` only** |
 | non-convex flat | non-convex `polygon`, `fill` of a wavy loop | bbox chart, bbox-center anchor | metric `gap` + region-aware `W-LAYOUT` |
 | cone wall | `conical on solid` | angle × slant; `E_u=2πr(v)` varies | **`spread` only** (static); `gap`⇒`E-CAP` |
 | surface of revolution | `revolve (open profile) θ` (barrel / ogive shell) | angle × meridian arc-len | metric iff straight meridian (else `spread`; `gap`⇒`E-CAP` at realize) |
@@ -1405,6 +1414,24 @@ The single-element analogue of `on S` is `attach to:(S @ (u,v))` (§5): `on S of
 produces a `FrameSet` (a *bank* of parts), `attach to:(S@uv)` seats *one* part (3-DOF,
 `roll:`) — both gated by the same `Charted` rule, the codim-1 mirror of
 `place (ring…) of {e}` vs `attach to:(path @ t)`.
+
+**The sides of a body** (RULED 2027-01-01). `tubular on s` is the surface between the two ends of a body that ONE closed
+outline makes along a way: a `sweep`, a `loft`, an `extrude`, a `cyl`, a `cone` or a `prism`, also moved and turned. The
+outline can be round or have corners. Another body is `E-CAP`, and the message names the selector for it.
+
+- `u` is the fraction of the length of the FIRST outline, from its start, in the direction of the outline. So a longer
+  side has a larger part of `0..1`. `v` is the fraction of the way along the body.
+- `tubular(direction: d) on s` is ONE side. Let `N` be the normal of the plane of the first outline, `m` the centroid of
+  its area, and `d'` the part of `d` square to `N`. The side is the one that the ray from `m` along `d'` meets first.
+  `d` is in the frame of `s`, as `normal:` of `planar` is, so a `move` or a turn of `s` takes the side with it.
+- A side ends where the tangent of the outline turns by a corner, and where a straight piece meets a curved one. So a
+  rounded rectangle has eight sides: four flat and four round.
+- The chart of a side has `u = 0` at its first corner and `u = 1` at its last one, so `@ center` is its middle.
+- `E-CAP`: an outline with no corner, which has one side all round; a `d` along the body; a `d` at a corner; an outline
+  that has its centroid outside it, when the ray meets no side.
+- A `finish` of `tubular on s`, or of one side, paints those facets and no end cap.
+
+Implementations: `chart.side_wall`, `chart.tubular_on_solid`, `loft.side_toward`; `chart.rs`, `loft.rs`.
 
 **`@` denotation** (typed §3.7).  `surf @ (u,v) ⟶ χ_S(u,v) : Frame`;
 `surf @ (a..b, c..d) ⟶` the sub-surface `χ_S|_{[a,b]×[c,d]}`, a `Surface` with extent
@@ -1454,7 +1481,8 @@ where `L` is the arc length of `P`. A row that is longer than `L` is refused at 
 
 - `X` is the unit tangent of `P` at `uⱼ`, exact from the pieces of `P` (§3.7.1).
 - `Y` is the chord of the ribbon `sweep(segment((−h, 0, 0), (h, 0, 0))) along P` at `uⱼ`, with its part
-  along `X` removed, and `Z = X × Y`. So a row on the path and a row on that ribbon have one law.
+  along `X` removed, and `Z = X × Y`. So a copy on the path and a copy on that ribbon at the same place differ by a
+  quarter turn about `Z`: a path has one direction and gives it to `X`, and the chart of a ribbon has it in `v`, the `Y`.
 - With `up: v`, `Z = v/‖v‖`, `X` is the tangent with its part along `Z` removed, and `Y = Z × X`. Where
   the path runs along `v` there is no `X`, and the build refuses the row.
 - `roll: θ` turns `Y` and `Z` about `X`. `up:` and `roll:` together are `E-ARG`.
@@ -2037,7 +2065,7 @@ Its consumers are:
     bump. Where the mask is 0 the base shows through unchanged. `alpha: a` of the material
     multiplies the mask by `a`, so `alpha: 0` paints nothing. `a` can be a Texture, whose value
     is its luminance, held to 0…1. On any other target a Texture there is `E-SORT`. The host is a flat
-    face, a flat cap, or the wall of a cylinder, a cone, a sphere or a swept tube. Another host is
+    face, a flat cap, the wall of a cylinder, a cone or a sphere, or `tubular on` a body. Another host is
     `E-CAP`, as it is for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
     un-raised path. A mark whose box lies on no triangle of the host is `W-FINISH-EMPTY`, in
@@ -2050,7 +2078,7 @@ Its consumers are:
     instance, `… on wing`, the face is that of all its parts together, as for an `attach`. The wire holds one
     finish for each part. A relief needs a part of the shape itself: `emboss` of such a mark is `E-PORT-MISSING`.
 
-**A mark on a cone, a sphere or a swept tube is a sticker.** Such a face has no one plane for all marks, so each
+**A mark on a cone, a sphere or the sides of a body is a sticker.** Such a face has no one plane for all marks, so each
 anchor `p` has its own. Let `n̂` be the outward normal at `p`, `x̂` the tangent `t̂_u` of the chart and
 `ŷ = n̂ × x̂`. A point `(x, y)` of the shape, in metres, goes to
 
@@ -2064,15 +2092,22 @@ never mirrored. On a flat face and on a cylinder wall the development is this sa
   the angle `ψ` in the wedge is at the angle `ψ / k` about the axis.
 - *A sphere* of radius `R`: the angle at the centre is `d / R`, `d = √(x² + y²)`. A length ACROSS the geodesic
   shrinks by `sin(d/R) / (d/R)`, which is 0.96 for a mark of radius `R / 2`.
-- *A swept tube* (`tubular on`): `t̂_u` runs along the rail. With `s` metres along the rail and `y` metres round the
+- *A swept tube* (`tubular on` a `sweep`, an `extrude` or a `prism`): `t̂_u` runs round the section. With `s` metres along the rail and `y` metres round the
   section, a length on the wall is `dℓ² = f² ds² + dy²`, where `f = 1 − κ(s)·p` is the length of the wall for one metre of the
   rail, `κ` the curvature of the rail and `p` the point of the section. The geodesic at the angle `φ` to the rail obeys
   `ds/dℓ = cos φ / f`, `dy/dℓ = sin φ`, `dφ/dℓ = (∂f/∂y / f)·cos φ`, and both kernels follow it with the same steps of
-  Runge and Kutta (`chart._tube_sticker`, `tube.rs`). A straight tube is a cylinder wall. A relief over an edge of
-  the section goes round it. A relief that is too shallow to clear a sharp edge is `E-CAP`, and the message
-  gives the depth that is enough.
+  Runge and Kutta (`chart._tube_sticker`, `tube.rs`). On a straight tube `f = 1`, so the map is that of a cylinder wall.
+- *A loft* (`tubular on` a `loft`): the canonical mesh of its wall, laid flat about the anchor. Each triangle
+  keeps its size and turns about the edge that it has in common with the triangle before it, in the order of the
+  distance from the anchor (`net.py`, `net.rs`). On flat sides the map is exact. On a curved wall it has the accuracy of the
+  mesh.
+- *A mark over a corner folds.* Each part of it lies on its own side, and a length across the corner is measured on the
+  surface. `tubular(direction: d) on s` gives the anchor from one side, and the mark can still go over its edge. A relief goes round the
+  corner too: next to the corner its floor is in the mitre, the plane between the two sides. On each side the floor is flat and has
+  the depth of the mark. A relief that is too shallow to clear a sharp edge is `E-CAP`, and the message gives the
+  depth that is enough.
 - *A mark that meets itself* is `E-CAP`: one that reaches `π·R` on a sphere, the ray opposite the anchor
-  on a cone, or half of the way round a tube. So is a mark on a tube over a corner of the rail (a turn of more than
+  on a cone, or half of the way round a body. So is a mark on a tube over a corner of the rail (a turn of more than
   0.35 rad at one point). The message gives the reach that fits.
 - *The edge of the face.* A decal stops there. A relief that goes past it is `E-CAP`, because there is no
   surface to raise. The seam of the chart has no effect.
@@ -2093,7 +2128,7 @@ never mirrored. On a flat face and on a cylinder wall the development is this sa
   per anchor — `emboss`/`engrave` emit one relief per anchor (all sharing the
   statement span, so `finish <mark>` paints every copy and the REGION law
   composes them), and a flush `finish` paints one decal per anchor. Each consumer
-  distributes on each host: a flat face, a cap and the wall of a cylinder, a cone, a sphere or a swept tube.
+  distributes on each host: a flat face, a cap, the wall of a cylinder, a cone or a sphere, and `tubular on` a body.
   Where two marks of one layout overlap, the later one gives the footprint
   coordinate.
 - *ADDITIVE HEIGHT — the REGION law (fully declarative, order-independent)*:
@@ -2131,9 +2166,9 @@ never mirrored. On a flat face and on a cylinder wall the development is this sa
   outline that made them) — `finish <mark>` paints the raised button, not the
   pedestal it stands on.
 - *Host tier*: a host is a `metric=True` chart that is also finitely
-  isometric (any flat face/cap and the cylinder wall), or a cone, a sphere or a
-  swept tube, with the map above. A charted host with no such map (a
-  warped loft) is refused at build (`E-CAP`) — no silently sheared marks.
+  isometric (any flat face/cap and the cylinder wall), or a cone, a sphere or the
+  sides of a body, with the map above. A charted host with no such map (a
+  `revolve`) is refused at build (`E-CAP`) — no silently sheared marks.
 - *Transversality (ε-sink)*: the realized host is a CHORDAL mesh lying up to a
   sagitta below the analytic surface — the relief base sinks by
   (2·sagitta + ε) and an engrave cutter protrudes the same, so every boolean

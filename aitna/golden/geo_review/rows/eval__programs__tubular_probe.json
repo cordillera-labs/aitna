@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:d17ed5934fc934ffa596df7ac8a0f6e9a685c0e57df27eee6f57a2e004076f35",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "d17ed5934fc934ffa596df7ac8a0f6e9a685c0e57df27eee6f57a2e004076f35",
+  "rel": "aitna/eval/programs/tubular_probe.aitna"
+}

@@ -619,14 +619,14 @@ fin = shape {
 POS["mount_tubular_on_swept_torus"] = """
 donut = shape {
   # the WALL of a swept-tube torus is a doubly-periodic mountable surface (spread-only)
-  part studs = grid(rows: 3, cols: 12, spread: (0.2, 0.1)) on (tubular on (sweep(disc(0.2)) along circle(0.6))) of { cube(0.03) }
+  part studs = grid(rows: 12, cols: 3, spread: (0.1, 0.2)) on (tubular on (sweep(disc(0.2)) along circle(0.6))) of { cube(0.03) }
 }
 """
 
 POS["mount_ribbon_and_side"] = """
 console = shape {
   let rail: Path = catmull([(-1, 0, 0.5), (0, 0.4, 0.6), (1, 0, 0.5)])
-  part lights = linear(count: 5) on (sweep(segment((-0.1, 0, 0), (0.1, 0, 0))) along rail) of { sphere(0.04) }
+  part lights = grid(rows: 5, cols: 1) on (sweep(segment((-0.1, 0, 0), (0.1, 0, 0))) along rail) of { sphere(0.04) }
   let face = quad(1, 0.6) |> double_sided(front: a, back: c)
   part btns = grid(rows: 2, cols: 3, spread: (0.25, 0.25)) on face.front of { sphere(0.03) }
 }
@@ -2725,6 +2725,31 @@ thing = shape {
 }
 """)
 
+# AF-530: a name that a closure binds is its own inside it, and no edge of the graph
+POS["a closure parameter with the name of a part is no cycle"] = """
+t = shape {
+  part bar = sweep(quad(0.1), scale: { s -> 1 - 0.5 * s }) along segment((0, 0, 0), (0, 0, 0.5))
+  part s = sphere(0.1) |> align(cap(at: end) on bar @ center)
+}
+"""
+POS["a local of a block with the name of its own let is no cycle"] = """
+t = shape {
+  let b = linear(count: 2, offset: (1, 0, 0)) of { i: index ->
+    let b = 0.1
+    result cube(b)
+  }
+  part p = b
+}
+"""
+NEG["E-CONSTR a local of a block that reads the let of its name"] = ("E-CONSTR", """
+t = shape {
+  let b = linear(count: 2, offset: (1, 0, 0)) of { i: index ->
+    let b = b
+    result cube(b)
+  }
+  part p = b
+}
+""")
 NEG["E-CONSTR count:negative"] = ("E-CONSTR", """
 thing = shape {
   param n: count in 0..5 = -2
@@ -9186,7 +9211,7 @@ bad = shape {
     # ribbon (sweep) — copies ride the rail (z rises toward the mid control point)
     g_rib = _leaves("""d = shape {
       let rail: Path = catmull([(-1,0,0.5), (0,0.4,0.6), (1,0,0.5)])
-      part p = linear(count:5)
+      part p = grid(rows:5, cols:1)
         on (sweep(segment((-0.1,0,0), (0.1,0,0))) along rail) of { sphere(0.04) } }""")
     geo_want("ribbon count", len(g_rib) == 5, str(len(g_rib)))
     geo_want("ribbon rides rail (mid highest)",

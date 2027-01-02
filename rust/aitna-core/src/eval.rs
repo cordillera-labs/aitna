@@ -2932,10 +2932,21 @@ impl<'a> Env<'a> {
             } else {
                 relief::curv_radius(ch, (cavg_u + ox) / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
             };
-            // an edge of the section of a tube is no curvature: `off_chord` below measures it
+            // an edge of the section of a tube is no curvature: `off_chord` below measures it. And next
+            // to an edge a flat side is no large curve
             let round = sticker.as_ref().map_or(0.0, |st| st.round());
-            if let Some(r) = radius.map(|r| r.max(round)) {
+            let edge = sticker.as_ref().is_some_and(|st| {
+                let pts: Vec<_> = fps2d.iter().flat_map(|f| f.loops.iter().flatten()).copied().collect();
+                st.is_tube() && st.off_chord(&pts, 0.25 * span2d) > 1e-6 * span2d
+            });
+            let most = sticker.as_ref().filter(|_| edge).map_or(f64::INFINITY, |st| st.most_round());
+            let radius = radius.or(edge.then_some(0.0));
+            if let Some(r) = radius.map(|r| r.max(round).min(most)) {
                 sag = r * (1.0 - sticker.as_ref().map_or_else(relief::facet_cos, |st| relief::sticker_facet_cos(st)));
+                if let Some(l) = sticker.as_ref().and_then(|st| st.size()) {
+                    // a side that hardly bends: no facet is longer than the body
+                    sag = sag.min(l * l / (8.0 * r));
+                }
                 let per_turn = if sticker.is_some() { 48.0 } else { 96.0 };
                 let step = r * (std::f64::consts::TAU / per_turn);
                 let raw = (span2d / 8.0 / step).max(1e-9).log2().ceil() as i64;
@@ -2959,7 +2970,7 @@ impl<'a> Env<'a> {
             }
             if off > (2.0 * sag).max(0.9 * shallow) {
                 return Err(format!(
-                    "E-CAP: a relief lies over a sharp edge of this tube, and it is not deep enough to go \
+                    "E-CAP: a relief lies over a sharp edge of this body, and it is not deep enough to go \
                      round it. Make it at least {:.2} mm deep, or move it off the edge (§3.9)",
                     1000.0 * off / 0.9
                 ));
@@ -2986,7 +2997,7 @@ impl<'a> Env<'a> {
                 let x = edge(k as f64);
                 cuts.push([(x, y0), (x, y1)]);
             }
-            if sticker.is_some() {
+            if let Some(st) = &sticker {
                 // a face with two curvatures, or with one that is not along `ŷ`: triangles
                 let (x0, x1) = (x0 - 0.01 * span2d, x1 + 0.01 * span2d);
                 let (ylo, yhi) = ends(|p| p.1);
@@ -3002,11 +3013,18 @@ impl<'a> Env<'a> {
                         cuts.push([a, b]);
                     }
                 }
-                let known = std::cell::RefCell::new(std::collections::HashMap::new());
-                let node = move |i: f64, j: f64, z: f64| -> [f64; 3] {
-                    let key = (i as i64, j as i64, z.to_bits());
-                    *known.borrow_mut().entry(key).or_insert_with(|| lift(edge(i), edge(j), z))
-                };
+                let cell = |v: f64| (v / strip - relief::STRIP_PHASE).floor() as i64;
+                let (xs, ys) = (ends(|p| p.0), ends(|p| p.1));
+                let node = relief::ReliefNodes::new(
+                    (*st).clone(),
+                    Box::new(edge),
+                    [-1.0, 1.0].map(|s| {
+                        let far = |f: &Fp2d| if f.dz * s > 0.0 { f.dz * s } else { sink };
+                        fps2d.iter().map(far).fold(0.0, f64::max)
+                    }),
+                    [cell(xs.0), cell(xs.1), cell(ys.0), cell(ys.1)],
+                );
+                let node = move |i: f64, j: f64, z: f64| node.at(i as i64, j as i64, z);
                 Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
                     let (fx, fy) = (x / strip - relief::STRIP_PHASE, y / strip - relief::STRIP_PHASE);
                     let (i, j) = (fx.floor(), fy.floor());
@@ -3370,6 +3388,10 @@ impl<'a> Env<'a> {
                 if let Some(e) = named.iter().find(|(k, _)| k == "axis").map(|(_, e)| e) {
                     let v = self.eval(e)?.v3()?;
                     params.insert("axis".into(), vec_json(v));
+                }
+                if let Some(e) = named.iter().find(|(k, _)| k == "direction").map(|(_, e)| e) {
+                    let v = self.eval(e)?.v3()?;
+                    params.insert("direction".into(), vec_json(v));
                 }
                 // `facing:` is an enum word read literally from the AST.
                 if let Some(Expr {

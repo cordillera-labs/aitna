@@ -50,6 +50,23 @@ def refd_names(node) -> set:
     return out
 
 
+def free_names(node) -> set:
+    """`refd_names` without a name that a closure, a `fn` or a block inside `node` binds itself.
+    A block binds its locals in order, so the value of a `let` still reads the name outside."""
+    if isinstance(node, A.Name):
+        return {node.id}
+    if isinstance(node, A.Block):
+        out, bound = set(), set()
+        for st in node.stmts:
+            out |= free_names(st) - bound
+            bound.add(st.name)
+        return out | (free_names(node.result) - bound)
+    if isinstance(node, (A.Closure, A.FnStmt)):
+        out = free_names(node.body) - {p[0] for p in node.params}
+        return out.union(*map(free_names, getattr(node, "defaults", {}).values()))
+    return set().union(*map(free_names, child_nodes(node)))
+
+
 def called_names(node) -> set:
     """Every call HEAD named anywhere in `node`.
 
