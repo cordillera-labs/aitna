@@ -1631,6 +1631,10 @@ impl TexNode {
     pub fn folded(self) -> TexNode {
         let is = |n: &TexNode, v: f64| matches!(n, TexNode::Const(c) if *c == [v; 3]);
         let f = |n: Box<TexNode>| Box::new(n.folded());
+        // the operations of the tape, so a slider link can follow a colour through a constant product
+        let each = |a: [f64; 3], b: [f64; 3], op: fn(f64, f64) -> f64| {
+            TexNode::Const([0, 1, 2].map(|k| op(a[k], b[k])))
+        };
         let out = match self {
             TexNode::Mix(a, b, m) => match (f(a), f(b), f(m)) {
                 (a, _, m) if is(&m, 0.0) => return *a,
@@ -1641,16 +1645,31 @@ impl TexNode {
                 (a, b) if is(&a, 0.0) || is(&b, 0.0) => return TexNode::Const([0.0; 3]),
                 (a, b) if is(&a, 1.0) => return *b,
                 (a, b) if is(&b, 1.0) => return *a,
-                (a, b) => TexNode::Mul(a, b),
+                (a, b) => match (&*a, &*b) {
+                    (TexNode::Const(x), TexNode::Const(y)) => {
+                        return each(*x, *y, crate::tape::mul)
+                    }
+                    _ => TexNode::Mul(a, b),
+                },
             },
             TexNode::Add(a, b) => match (f(a), f(b)) {
                 (a, b) if is(&a, 0.0) => return *b,
                 (a, b) if is(&b, 0.0) => return *a,
-                (a, b) => TexNode::Add(a, b),
+                (a, b) => match (&*a, &*b) {
+                    (TexNode::Const(x), TexNode::Const(y)) => {
+                        return each(*x, *y, crate::tape::add)
+                    }
+                    _ => TexNode::Add(a, b),
+                },
             },
             TexNode::Sub(a, b) => match (f(a), f(b)) {
                 (a, b) if is(&b, 0.0) => return *a,
-                (a, b) => TexNode::Sub(a, b),
+                (a, b) => match (&*a, &*b) {
+                    (TexNode::Const(x), TexNode::Const(y)) => {
+                        return each(*x, *y, |a, b| crate::tape::add(a, crate::tape::neg(b)))
+                    }
+                    _ => TexNode::Sub(a, b),
+                },
             },
             TexNode::Smoothstep(t, lo, hi) => TexNode::Smoothstep(f(t), lo, hi),
             TexNode::Clamp(t, lo, hi) => TexNode::Clamp(f(t), lo, hi),

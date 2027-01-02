@@ -29,6 +29,8 @@ struct Look {
     pbr: Value,
     marks: Value,
     shader: Option<ShaderSlot>,
+    /// Has the slot a texture and no shader?
+    raster: bool,
 }
 
 /// One number of a material.
@@ -89,6 +91,9 @@ impl Scene<'_> {
         let looks = slots
             .into_iter()
             .map(|mut slot| {
+                // a texture of one value is a number in the record (wear of weight 0)
+                super::settle_host(&mut slot, self.base_dir);
+                let raster = !slot.tex.is_empty();
                 slot.tex.clear();
                 slot.flow = None;
                 let marks = match masks::split(&slot) {
@@ -114,7 +119,16 @@ impl Scene<'_> {
                     m.remove("extras");
                 }
                 let shader = shaders.remove(&slot.name);
-                (slot.name, Look { pbr, marks, shader })
+                let raster = raster && shader.is_none();
+                (
+                    slot.name,
+                    Look {
+                        pbr,
+                        marks,
+                        shader,
+                        raster,
+                    },
+                )
             })
             .collect();
         (looks, tiles)
@@ -415,7 +429,7 @@ pub(super) fn build(
             continue;
         }
         let own = mids[k].contains(&scene.slots[k].mid.as_str());
-        let raster = own && !scene.slots[k].tex.is_empty() && a.shader.is_none();
+        let raster = own && a.raster;
         let same = same_form(a, b)
             && (all_numbers(a).iter().zip(all_numbers(&rebuilt[k].1))).all(|(x, y)| near(*x, y));
         if raster || !same {
