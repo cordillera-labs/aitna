@@ -92,6 +92,7 @@ import { callWorker, respawnClient, spawnClient } from "../shared/worker-client.
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
 import { CHAT_STORE, createChats } from "./agent/chats.js";
+import { createFailures } from "./agent/failures.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { scrubbed } from "./number-scrub.js";
@@ -7808,6 +7809,7 @@ const agentPanel = installAgentPanel({
   modal: { install: installModalBehavior, show: showModal, hide: hideModal },
   reveal: showChat,
   chats: createChats(browserStore(CHAT_STORE)),
+  failures: createFailures({ storage: (() => { try { return window.localStorage; } catch { return null; } })() }),
   // A chat opens with its design. A design from a share link, or one that was deleted, is not here.
   openDesign: async (path) => {
     if (isShared(path)) return;
@@ -9617,6 +9619,9 @@ async function saveChats(all) {
 }
 for (const button of document.querySelectorAll("[data-chats]")) {
   button.addEventListener("click", mobileAction(() => saveChats(button.dataset.chats === "all")));
+}
+for (const button of document.querySelectorAll("[data-failures]")) {
+  button.addEventListener("click", mobileAction(() => agentPanel.openFailures()));
 }
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
 $("mobile-export-history-btn")?.addEventListener("click", mobileAction(saveHistoryFile));
