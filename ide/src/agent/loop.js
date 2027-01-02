@@ -12,7 +12,7 @@
  */
 
 import { TOOL_SPECS, dispatchTool } from "./tools.js";
-import { PASSES, aboutKey, innerMessage } from "./trouble.js";
+import { PASSES, aboutKey, innerMessage, saidBy } from "./trouble.js";
 
 /**
  * The guardrail defaults, all overridable per session from the panel.
@@ -26,7 +26,8 @@ export const DEFAULT_LIMITS = {
   maxSteps: 30,            // model round trips in one visitor turn
   maxTokens: 8192,         // per model response, unless the provider states its own
   hardStopUsd: 1.0,        // cumulative session spend estimate the visitor sets
-  retries: 2,              // new tries of one call when the provider is busy
+  retries: 4,              // new tries of one call when the provider is busy, over about a minute
+  restarts: 2,             // new tries of one call when its answer broke off: each one costs tokens
   goOns: 2,                // times that one turn goes on after an answer was cut off
 };
 
@@ -51,8 +52,14 @@ export function estimateCost(usage, price) {
     + (usage.output || 0) * (row.output || 0)) / 1e6;
 }
 
-/** The pause before a new try, in ms. The wait that the provider asks for wins, up to its limit. */
-const PAUSES = [2000, 6000], LONGEST_PAUSE = 30_000;
+/** The pause before a new try, in ms. The wait that the provider asks for wins. Past a quarter of an hour the person decides. */
+const PAUSES = [2000, 6000, 15_000, 30_000], LONGEST_PAUSE = 15 * 60_000;
+/** The header `retry-after` in ms: a number of seconds, or a date. 0 = the provider asks for no wait. */
+export function askedWait(header, now = Date.now()) {
+  if (!header?.trim()) return 0;
+  const seconds = Number(header);
+  return Math.max(0, Number.isNaN(seconds) ? (Date.parse(header) || now) - now : seconds * 1000);
+}
 const sleep = (ms, signal) => new Promise((go) => {
   const timer = setTimeout(go, ms);
   signal?.addEventListener("abort", () => { clearTimeout(timer); go(); }, { once: true });
@@ -111,6 +118,7 @@ export function backAgain(signal, page = globalThis.document, net = globalThis.n
  * @param {AbortSignal} [o.signal]  aborts the fetch AND the next tool boundary
  * @param {object} [o.events]  { assistant, tool, usage, error, phase }. `phase` says what goes on now:
  *   { phase: "wait" | "think" | "write" | "call" | "again" | "retry", name, until }
+ *   `failed` gets the record of a call that did not work at once (`failures.js`), after each of its tries
  * @param {function} [o.pause]  (ms, signal) -> Promise: the wait before a new try
  * @param {function} [o.inReach]  (signal) -> Promise: the page is in sight and has a network
  * @param {object} [o.budget]  { usd, input, output } carried across turns
@@ -150,7 +158,7 @@ export async function runAgentTurn({
         method: "POST", headers: request.headers, body: JSON.stringify(request.body), signal,
       });
       if (!response.ok) {
-        const after = Number(response.headers?.get("retry-after")) * 1000 || 0;
+        const after = askedWait(response.headers?.get("retry-after"));
         const body = await response.text().catch(() => "");
         return { trouble: { status: response.status, body: aboutKey(response.status, body) ? "" : hide(body), message: response.statusText, after } };
       }
@@ -176,23 +184,31 @@ export async function runAgentTurn({
     const request = provider.buildRequest({
       system, messages, tools, maxTokens: cfg.maxTokens, brief: cuts > 0,
     });
-    let answer;
-    for (let tries = 0; ; tries++) {
+    let answer, tries = 0;
+    const failure = { at: Date.now(), end: "", tries: [] };
+    const failed = (end) => { if (failure.tries.length) emit(events, "failed", Object.assign(failure, { end })); };
+    const interrupted = () => { failed("stopped"); return finish(STOP_REASONS.INTERRUPTED); };
+    for (; ; tries++) {
+      const began = Date.now();
       answer = await call(request);
-      if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
+      if (signal?.aborted) return interrupted();
       const { trouble } = answer;
-      if (!trouble || tries >= cfg.retries || !(trouble.broke || PASSES.has(trouble.status)) || trouble.after > LONGEST_PAUSE) break;
+      if (trouble) failure.tries.push({ took: Date.now() - began, status: trouble.status, broke: !!trouble.broke, said: saidBy(trouble), asked: trouble.after || 0, waits: 0 });
+      if (!trouble || tries >= (trouble.broke ? cfg.restarts : cfg.retries) || !(trouble.broke || PASSES.has(trouble.status)) || trouble.after > LONGEST_PAUSE) break;
       const wait = trouble.after || PAUSES[Math.min(tries, PAUSES.length - 1)];
+      failure.tries.at(-1).waits = wait;
+      failed("waits");
       phase("retry", { until: Date.now() + wait, broke: !!trouble.broke });
       await pause(wait, signal);
       if (trouble.broke) await inReach(signal);
-      if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
+      if (signal?.aborted) return interrupted();
     }
+    failed(answer.trouble ? "failed" : "worked");
     if (answer.trouble) {
       const { status, body, message } = answer.trouble;
       const detail = [status || "", message, body].filter(Boolean).join(" · ").slice(0, 2000);
       emit(events, "error", { message: detail });
-      return finish(STOP_REASONS.ERROR, detail, answer.trouble);
+      return finish(STOP_REASONS.ERROR, detail, { ...answer.trouble, tries: tries + 1, failure: failure.id });
     }
     const parsed = provider.parseResponse(answer.json);
 

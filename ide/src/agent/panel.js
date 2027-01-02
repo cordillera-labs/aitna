@@ -15,8 +15,10 @@ import { docText } from "../docs/index.js";
 import { makeConversationPrompt } from "./prompt.js";
 import { makeProvider } from "./providers.js";
 import { installConnections } from "./connections.js";
+import { createFailureLog } from "./failure-log.js";
+import { createFailures } from "./failures.js";
 import { createSignIn } from "./sign-in.js";
-import { el } from "./dom.js";
+import { button, el } from "./dom.js";
 import { STOP_REASONS, runAgentTurn } from "./loop.js";
 import { createStatus } from "./status.js";
 import { troubleText } from "./trouble.js";
@@ -101,6 +103,7 @@ export function renderMarkdownLite(text) {
  * @param {object} o.modal  the modal helpers of the page: `{ install, show, hide }`
  * @param {function} o.tabs  () -> the buttons that open the chat
  * @param {object} o.chats  where the chats stay (`createChats`)
+ * @param {object} o.failures  the failure log (`createFailures`)
  * @param {function} o.openDesign  (path) -> opens the design of a chat, when it is still here. Each design that opens
  *   comes back through `opened(path)`, after `leave()`
  * @param {function} o.sent  () -> a request left the text box
@@ -109,7 +112,7 @@ export function renderMarkdownLite(text) {
  *   (`ideas.js`), and the money of their agents
  */
 export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnHooks = {}, getContext = () => ({}), prepareRedirect, modal, reveal, tabs = () => [],
-  chats = createChats(memoryStore(CHAT_STORE)), openDesign = async () => {}, onChats = () => {}, sent = () => {} }) {
+  chats = createChats(memoryStore(CHAT_STORE)), failures = createFailures(), openDesign = async () => {}, onChats = () => {}, sent = () => {} }) {
   const log = $("chat-log");
   const input = $("chat-input");
   const sendBtn = $("chat-send");
@@ -125,6 +128,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   const queue = $("chat-queue");
   if (!log || !input || !sendBtn) return null;
 
+  const failureLog = createFailureLog({ failures, modal });
   const links = installConnections({ box: setup, opener: connLabel, place: $("chat-head"), modal, opened: () => { listBox.hidden = true; }, changed: () => syncConnection() });
   let settings = links.settings();
   let chat = newChat();      // the chat on screen (`chats.js`). `messages`, `budget` and `prompt` are its state now
@@ -280,7 +284,8 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     again.onclick = async () => { nowWith(); if (await work(lastRequest)) sendNext(); };
     const raw = [trouble.status || "", trouble.message, trouble.body].filter(Boolean).join("\n").slice(0, 4000);
     const details = el("details", "chat-raw");
-    details.append(el("summary", null, "details"), el("pre", null, raw));
+    details.append(el("summary", null, "details"), el("pre", null, raw), button("chat-failures", "open the failure log", () => failureLog.open(trouble.failure)));
+    details.ontoggle = () => { if (details.open) details.scrollIntoView({ block: "nearest" }); };
     node.append(again, details);
     record({ who: "system", text: troubleText(trouble, model) + more });
     addRow("system", node, true);
@@ -500,6 +505,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
           }
         },
         phase: (event) => status.set(event),
+        failed: (record) => failures.put(record, asked),
         usage: (next) => { budget = next; syncConnection(); },
         error: () => { /* reported by the stop reason below */ },
       },
@@ -583,17 +589,18 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   /** What an agent on a branch needs to call the model: the settings of the chat, and no message of it. */
   async function connection(request, context) {
     if (!settings.ready) throw new Error("no model is connected. Connect one in the chat.");
-    const { provider, send: fetchImpl, refused } = await links.live();
+    const { provider, send: fetchImpl, refused, settings: asked } = await links.live();
     if (refused) throw new Error(refused);
     if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
     const { system, text } = makeConversationPrompt(cheatsheet)(request, context);
     return { provider, fetchImpl, system, text,
       // The chat and all the agents on branches have one spend limit.
       spent: (agent) => budget.usd + ideasSpent() - agent.cost.usd,
+      failed: (record) => failures.put(record, asked, "idea"),
       limits: { maxToolCalls: settings.maxToolCalls, hardStopUsd: settings.hardStopUsd } };
   }
 
-  return { send, transcript, opened, leave, moved, gone, connection, sync: syncConnection, ready: status.ready, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
+  return { send, transcript, openFailures: failureLog.open, opened, leave, moved, gone, connection, sync: syncConnection, ready: status.ready, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
     signIn: signIn.start,
     getSettings: () => settings };
 }

@@ -6,6 +6,7 @@
  * "wait" (no sign of the model yet), "think", "write" and "work" (a tool runs).
  */
 import { DOES } from "./ideas.js";
+import { span } from "./trouble.js";
 
 const WORD = { wait: "Waiting", think: "Thinking", write: "Writing", work: "Working" };
 const SLOW_S = 15;
@@ -19,7 +20,7 @@ export function phaseWords({ phase, name = "", at = 0, until = 0, stops = false,
     case "call": return { kind: "write", title: "Writing", detail: /source/.test(name) && name !== "get_source" ? "a change of the program" : "the next step" };
     case "tool": return { kind: "work", title: "Working", detail: DOES[name] || name };
     case "ideas": return { kind: "work", title: "Working", detail: name };
-    case "retry": return { kind: "wait", title: broke ? "The connection broke" : "The model is busy", detail: until > now ? `tries again in ${Math.ceil((until - now) / 1000)} s` : "tries again" };
+    case "retry": return { kind: "wait", title: broke ? "The connection broke" : "The model is busy", detail: until > now ? `tries again in ${span(Math.ceil((until - now) / 1000) * 1000)}` : "tries again" };
     case "again": return { kind: "wait", title: "Goes on", detail: "the last answer was too long" };
     case "start": return { kind: "wait", title: "Starting", detail: "" };
     default: return { kind: "wait", title: "Waiting for the model", detail: now - at > SLOW_S * 1000 ? "no sign of it yet" : "" };
