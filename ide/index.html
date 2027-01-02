@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
-  <title>Aitna IDE</title>
+  <title>Aitna editor</title>
   <link rel="icon" type="image/svg+xml" href="/site/brand/favicon.svg" />
   <meta name="theme-color" content="#14181b" />
   <link rel="stylesheet" href="/src/style.css" />
   <link rel="stylesheet" href="/src/picks/picks.css" />
+  <link rel="stylesheet" href="/src/agent/connections.css" />
   <link rel="stylesheet" href="/src/phone/phone.css" />
 </head>
 <body>
@@ -239,7 +240,7 @@
        window focus. No auto-reload — designs autosave, but a forced
        refresh mid-edit is hostile. -->
   <div id="update-banner" hidden>
-    <span>a new version of the IDE is available</span>
+    <span>a new version of the editor is available</span>
     <button id="update-reload-btn">reload</button>
     <button id="update-dismiss-btn" aria-label="dismiss">dismiss</button>
   </div>
@@ -347,12 +348,13 @@
           </div>
           <!-- The in-page agent loop (agent-plans/2026-08-14-agent-connected-ide.md,
                Part B). The visitor brings their own credential; it lives in this
-               browser only and is sent only to the provider they name. With no
+               browser only and is sent only to the provider they name (for NVIDIA,
+               through the pass-through of the host, and the wizard says so). With no
                credential the panel explains how to connect and the rest of the
                IDE is unaffected. -->
           <div id="side-chat" data-panel="chat" hidden>
             <div id="chat-head">
-              <span id="chat-conn" class="dim">— agent not connected —</span>
+              <button id="chat-conn" class="dim" type="button">— agent not connected —</button>
               <span id="chat-spend" class="pill" hidden>—</span>
               <button id="chat-list-btn" type="button" title="the chats of this browser: open one again, or delete it">chats</button>
               <button id="chat-settings-btn" type="button" title="connect a model">connect</button>
@@ -370,6 +372,7 @@
                 <button id="chat-stop-btn" type="button" hidden title="stop after this step">stop</button>
               </div>
             </div>
+            <div id="chat-queue" hidden></div>
             <div id="chat-input-row">
               <textarea id="chat-input" rows="2" placeholder="ask aitna…"></textarea>
               <div id="chat-go">
@@ -377,7 +380,7 @@
                 <button id="chat-send">send</button>
               </div>
             </div>
-            <div class="note">the agent drives this IDE with your own model credential</div>
+            <div class="note">the agent works in this editor with your own key</div>
           </div>
         </div>
       </div>

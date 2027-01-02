@@ -954,16 +954,9 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
   display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
   padding: 6px 10px; border-bottom: 1px solid var(--edge); font-size: 11px;
 }
-#chat-conn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#chat-conn.dim { color: var(--dim); }
 #chat-head button { font-size: 11px; padding: 2px 6px; }
 #chat-spend { font-size: 10px; }
 
-/* The credential form. A key is written to storage only behind the checkbox. */
-#chat-setup {
-  flex: 0 0 auto; padding: 8px 10px; border-bottom: 1px solid var(--edge);
-  max-height: 46%; overflow-y: auto;
-}
 #chat-chats { overflow-y: auto; max-height: 60%; padding: 4px 10px; border-bottom: 1px solid var(--edge); }
 #chat-chats[hidden] { display: none; }
 .chat-list-part h3 { margin: 12px 0 0; color: var(--dim); font-size: 11px; font-weight: 500; }
@@ -977,22 +970,6 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
 .chat-list-open span, .chat-list-none { color: var(--dim); font-size: 11px; }
 .chat-list-drop { flex: none; font-size: 11px; }
 .chat-list-drop[data-sure] { color: var(--err); border-color: var(--err); }
-.chat-setup-row { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 11px; }
-.chat-setup-row > span { flex: 0 0 96px; color: var(--dim); }
-.chat-setup-row input, .chat-setup-row select {
-  flex: 1; min-width: 0; background: var(--bg); color: var(--text);
-  border: 1px solid var(--edge); padding: 3px 5px; font: inherit; font-size: 11px;
-}
-.chat-setup-check {
-  display: flex; gap: 6px; align-items: flex-start; font-size: 10.5px;
-  color: var(--dim); margin: 6px 0;
-}
-.chat-setup-actions { display: flex; gap: 6px; }
-/* A row has `display: flex`, which wins over the `hidden` attribute without this. */
-#chat-setup [hidden] { display: none; }
-.chat-setup-openrouter { margin-bottom: 6px; font-size: 11px; }
-.chat-setup-state { color: var(--dim); margin-bottom: 6px; }
-.chat-setup-connect { display: block; width: 100%; margin-bottom: 2px; padding: 5px; font-size: 12px; }
 
 /* One tool call is one collapsed line; click it for the compact result JSON. */
 .chat-tool { margin: 0 0 6px; font-size: 11px; }
@@ -1064,6 +1041,13 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
   #chat-status::before, .work-mark i, .chat-tool.pending .chat-tool-status, :is(#mode-agent, .side-rail-ico)[data-work] svg { animation: none !important; }
   #chat-status::before { width: 100%; background: var(--accent); }
 }
+#chat-queue { flex: none; max-height: 30%; overflow-y: auto; padding: 6px 12px; border-top: 1px solid var(--edge); font-size: 12px; }
+.chat-queue-head { display: flex; align-items: center; justify-content: space-between; color: var(--dim); }
+.chat-queue-row { display: flex; align-items: center; gap: 6px; }
+.chat-queue-row button, .chat-queue-go { background: none; border: 0; }
+.chat-queue-go { color: var(--accent); font-weight: 600; }
+.chat-queue-text { flex: 1; min-width: 0; padding: 4px 0; text-align: left; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-queue-drop { flex: none; width: 28px; color: var(--dim); font-size: 16px; }
 #chat-input-row {
   display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--edge);
   flex: 0 0 auto;
@@ -1356,7 +1340,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
 
 /* Keep the desktop workbench hierarchy intact on tablets and narrow laptop
    windows without making the app bar horizontally scroll. */
-@media (min-width: 701px) and (max-width: 1080px) {
+@media (min-width: 701px) and (max-width: 1080px) and (min-height: 501px), (min-width: 701px) and (max-width: 1080px) and (pointer: fine) {
   #topbar { gap: 6px; padding-inline: 8px; }
   .file-actions > #file-select { flex-basis: 150px; width: 150px; }
   #pill-mesh, #pill-source { display: none !important; }

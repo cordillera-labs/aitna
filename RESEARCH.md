@@ -8276,3 +8276,17 @@ mark. A mesh in front of another one needs a distance that also covers `size / 6
 
 A second trap: a small mark in the `layers` file looks paler from far away than in the baked file. The marks have mipmaps, and the baked
 atlas has none, so it drops texels in place of a mean. Close to the camera the two are equal.
+
+## A worker has the policy of its own file, and a texture of a GLB is a request (2027-01-01)
+
+A worker takes its `Content-Security-Policy` from the response of its SCRIPT, not from the page. So a strict page policy
+says nothing about a worker, and a file with no header gives a worker with no policy. Cloudflare Pages joins the values
+of two `_headers` rules with a comma, and a comma means two policies that both apply (`ide/tools/headers.mjs` does the same).
+
+`connect-src 'none'` in the picture worker broke only one thing: three.js reads each texture of a GLB with a `fetch` of
+a `blob:` address, and a failure is a line on the console and a model with no texture. The direct snapshot has no such
+texture, so a test with the default renderer passed. Test the sheet with the GLB renderer too.
+
+`new Worker(url)` is a Trusted Types sink. Vite finds a worker only by the exact text `new Worker(new URL(…))`, and a
+policy call inside breaks that. An import with `?worker&url` gives the address. Node cannot load such an import, so a module
+that a unit test reads must not import it (`sheet/verdict.js`, `sheet/request.js`).

@@ -2,6 +2,7 @@
  * The Variants tab: a control for each parameter that the source declares. What a control needs
  * comes from `shared/params.js`.
  */
+import { html, setHtml } from "./trusted.js";
 import {
   canRandomizeVariant, describeVariant, displayNumber, finite, hueColour, hueStrip, isHue, owns,
 } from "../shared/params.js";
@@ -142,11 +143,11 @@ export function markInstant(container, names) {
 }
 
 // One stroke, in the colour of the text.
-const icon = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${path}</svg>`;
-const DICE = icon('<path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4zM4 7.4l8 4.6 8-4.6M12 12v9.2"/>');
-const LOCKED = icon('<path d="M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3"/>');
-const OPEN = icon('<path d="M5 11h14v9H5zM8 11V8a4 4 0 0 1 7.6-1.8"/>');
-const AGAIN = icon('<path d="M5 5v5h5M5.6 10a7.5 7.5 0 1 1-.9 5"/>');
+const icon = (path) => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${path}</svg>`;
+const DICE = icon(html`<path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4zM4 7.4l8 4.6 8-4.6M12 12v9.2"/>`);
+const LOCKED = icon(html`<path d="M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3"/>`);
+const OPEN = icon(html`<path d="M5 11h14v9H5zM8 11V8a4 4 0 0 1 7.6-1.8"/>`);
+const AGAIN = icon(html`<path d="M5 5v5h5M5.6 10a7.5 7.5 0 1 1-.9 5"/>`);
 
 /** Render values backed by the IDE's existing paramVals map, not another store. */
 export function renderVariants(container, params, overrides, callbacks, options = {}) {
@@ -239,7 +240,7 @@ export function renderVariants(container, params, overrides, callbacks, options 
     label.title = name;
     const kind = element("span", "variant-kind", variant.kind);
     const lock = element("button", "variant-lock");
-    lock.innerHTML = locked ? LOCKED : OPEN;
+    setHtml(lock, locked ? LOCKED : OPEN);
     lock.type = "button";
     lock.title = locked ? `Unlock ${name} for editing and randomizing`
       : `Lock ${name} against adjustments and randomization`;
@@ -248,7 +249,7 @@ export function renderVariants(container, params, overrides, callbacks, options 
     lock.disabled = busy;
     lock.addEventListener("click", () => callbacks.onToggleLock(name));
     const randomOne = element("button", "variant-random");
-    randomOne.innerHTML = DICE;
+    setHtml(randomOne, DICE);
     randomOne.type = "button";
     randomOne.title = canRandomizeVariant(variant)
       ? `Randomize ${name}`
@@ -257,7 +258,7 @@ export function renderVariants(container, params, overrides, callbacks, options 
     randomOne.disabled = busy || locked || !canRandomizeVariant(variant);
     randomOne.addEventListener("click", () => callbacks.onRandom(name));
     const resetOne = element("button", "variant-reset");
-    resetOne.innerHTML = AGAIN;
+    setHtml(resetOne, AGAIN);
     resetOne.type = "button";
     resetOne.title = `Reset ${name} to its source default`;
     resetOne.setAttribute("aria-label", resetOne.title);

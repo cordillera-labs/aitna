@@ -1,7 +1,7 @@
 /** The sheet engine's pure parts: how a cell's failure becomes its state and reason. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { partWarning, poolSize, verdict } from "../../src/sheet/engine.js";
+import { partWarning, poolSize, verdict } from "../../src/sheet/verdict.js";
 
 const SOURCE = "cap = shape {\n  where lip > cap  # a lip\n  where nut < cap\n}";
 const rule = (line) => ({ code: "W-WHERE-REST", severity: "lint", line, msg: "FALSE at rest" });

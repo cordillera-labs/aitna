@@ -261,17 +261,16 @@ test("an interrupt aborts at the next tool boundary and leaves a resumable histo
 });
 
 test("a provider error ends the turn with the provider's own text", async () => {
-  const impl = async () => ({
-    ok: false, status: 401, statusText: "Unauthorized",
-    text: async () => '{"error":{"message":"invalid x-api-key"}}',
+  const end = (status, message) => runAgentTurn({
+    provider: anthropicProvider({ apiKey: "bad" }), system: "S", messages: [], host,
+    fetchImpl: async () => ({ ok: false, status, statusText: "No", text: async () => JSON.stringify({ error: { message } }) }),
   });
-  const result = await runAgentTurn({
-    provider: anthropicProvider({ apiKey: "bad" }), fetchImpl: impl,
-    system: "S", messages: [], host,
-  });
+  const result = await end(400, "messages: too long");
   assert.equal(result.stop, STOP_REASONS.ERROR);
-  assert.match(result.detail, /401/);
-  assert.match(result.detail, /invalid x-api-key/);
+  assert.match(result.detail, /400.*messages: too long/);
+  // The text of an answer about the key can quote a part of it, so only the status stays.
+  const refused = await end(401, "invalid x-api-key");
+  assert.equal(refused.detail, "401 · No");
 });
 
 test("a safety decline ends the turn as a refusal, not an error", async () => {
@@ -316,7 +315,7 @@ test("Haiku costs more for a prompt above 100K tokens", () => {
 });
 
 test("a settings record with an older model id gets the current model of its family", () => {
-  const load = (record) => loadSettings({ getItem: (k) => (k === AGENT_SETTINGS_KEY ? JSON.stringify(record) : null) });
+  const load = (record) => loadSettings({ getItem: (k) => (k === AGENT_SETTINGS_KEY ? JSON.stringify(record) : null) }).connections[0];
   for (const [old, now] of [["claude-sonnet-5", "claude-sonnet-5-6"], ["claude-opus-5", "claude-opus-5-6"],
     ["claude-haiku-4-5-20251001", "claude-haiku-5-5"], ["claude-opus-5-6", "claude-opus-5-6"]]) {
     const loaded = load({ connector: "anthropic", model: old, remember: true, apiKey: "k" });

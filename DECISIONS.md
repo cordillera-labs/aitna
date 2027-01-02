@@ -396,6 +396,29 @@ The branching history of a design ("the edit tree") is part of the open editor.
 WHY: one editor that finds out at run time what its host gives needs no second code base, and each
 host can develop at its own speed.
 
+## A model connection is an API key in the browser, from one table of providers (RULED 2027-01-01)
+
+The chat has a list of connections, and a wizard adds one. It offers API keys only, and no sign-in. Each provider is
+one row of `ide/src/agent/catalog.js`, and the page policy names one origin for each row. The model list is the live
+list of the provider, and the repository keeps only a few recommended ids and the Claude prices. A key goes only to
+the address that it was entered for.
+
+NVIDIA refuses web pages. The editor therefore accepts a pass-through that its host offers on the same origin
+(`/via`, the README of `ide/`), and the page tells the visitor that the key goes through the host.
+
+WHY: a list of models in the source is old after a month. A same-origin path needs no new host in the policy, and
+the editor stays complete when the host offers nothing.
+
+## The editor accepts no string as markup, and its workers reach no host (RULED 2027-01-01)
+
+The page policy requires Trusted Types, with ONE policy in `ide/src/trusted.js`. It passes only templates of our own
+source and workers of our own bundle, and it has no default policy. The reference documents become nodes
+(`src/docs/render.js`), not HTML text. Each worker has a policy of its own with no host in it. A visitor cannot add a host
+to the policy of the page.
+
+WHY: visitors put API keys into the page. The list of hosts cannot stop code that runs in it, so the
+page must refuse such code. The compiler is the part that reads strange input, and it needs no network.
+
 ## The viewer has a compiler bundle of its own, and shares its code with the editor (RULED 2026-12-30)
 
 `<aitna-view>` stands in the pages of other people, so each byte that a visitor cannot use costs them time. The cargo
