@@ -485,16 +485,13 @@ def sticker_at(st, p, near=None):
     return (x - x0) * cs + (y - y0) * sn, (y - y0) * cs - (x - x0) * sn
 
 
-def _tube_at(c, p):
-    """The footprint coordinate of the points `p` (three rows) on a swept tube, from the cells `c`
-    of its mark. A point off the cells is far away."""
-    p = np.asarray(p, dtype=float).T
-    nw = len(c["w"])
-    at = np.asarray(c["at"], dtype=float)
-    xy = np.asarray(c["xy"], dtype=float)
-    out = np.full((len(p), 2), 1e3)
-    best = np.full(len(p), (1e-3 * c["turn"][1]) ** 2)
-    pad = 1e-3 * c["turn"][1]
+def on_cells(c, p, values, tol=1e-3):
+    """`values`, one row for each node of the cells `c` of a mark, at the points `p` (rows) of the
+    mesh, and which points are on the cells: within `tol` of the way round the tube."""
+    nw, pad = len(c["w"]), tol * c["turn"][1]
+    at, values = np.asarray(c["at"], dtype=float), np.asarray(values, dtype=float)
+    out = np.full((len(p), values.shape[1]), 1e3)
+    best = np.full(len(p), pad ** 2)
     for i in range(len(c["s"]) - 1):
         for j in range(nw - 1):
             k = (i * nw + j, (i + 1) * nw + j, (i + 1) * nw + j + 1, i * nw + j + 1)
@@ -502,7 +499,8 @@ def _tube_at(c, p):
             here = np.nonzero(((p >= lo) & (p <= hi)).all(axis=1))[0]
             if not len(here):
                 continue
-            for t in ((k[0], k[1], k[2]), (k[0], k[2], k[3])):
+            for t in (((k[0], k[1], k[2]), (k[0], k[2], k[3])) if c.get("diagonal") != -1 else
+                      ((k[0], k[1], k[3]), (k[1], k[2], k[3]))):
                 a, ab, ac = at[t[0]], at[t[1]] - at[t[0]], at[t[2]] - at[t[0]]
                 g = np.array([[ab @ ab, ab @ ac], [ab @ ac, ac @ ac]])
                 if np.linalg.det(g) <= 0.0:
@@ -514,8 +512,15 @@ def _tube_at(c, p):
                 d = ((ap - np.outer(u, ab) - np.outer(v, ac)) ** 2).sum(axis=1)
                 won = d < best[here]
                 best[here[won]] = d[won]
-                out[here[won]] = xy[t[0]] + np.outer(u, xy[t[1]] - xy[t[0]])[won] \
-                    + np.outer(v, xy[t[2]] - xy[t[0]])[won]
+                out[here[won]] = values[t[0]] + np.outer(u, values[t[1]] - values[t[0]])[won] \
+                    + np.outer(v, values[t[2]] - values[t[0]])[won]
+    return out, best < pad ** 2
+
+
+def _tube_at(c, p):
+    """The footprint coordinate of the points `p` (three rows) on a swept tube, from the cells `c`
+    of its mark. A point off the cells is far away."""
+    out, _on = on_cells(c, np.asarray(p, dtype=float).T, c["xy"])
     x0, y0, th = (float(v) for v in c["place"])
     cs, sn = math.cos(th), math.sin(th)
     x, y = out[:, 0] - x0, out[:, 1] - y0

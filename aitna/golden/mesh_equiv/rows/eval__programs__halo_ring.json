@@ -1,8 +1,8 @@
 {
-  "baked": "5692ef797029c97d:2f1f09a1d911e6fedb1de922c21db4cf8381447bf2454d10e1e03367428db3bd",
+  "baked": "819267198a5b5bbe:a7a238e4c841c52a0d6f74861c5c5ac1aef8501e686c5b4d4c6034f5f334cb3e",
   "in": [
     "assets"
   ],
-  "input_hash": "2f1f09a1d911e6fedb1de922c21db4cf8381447bf2454d10e1e03367428db3bd",
+  "input_hash": "a7a238e4c841c52a0d6f74861c5c5ac1aef8501e686c5b4d4c6034f5f334cb3e",
   "rel": "aitna/eval/programs/halo_ring.aitna"
 }

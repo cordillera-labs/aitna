@@ -41,6 +41,8 @@ repeated_parts = shape {
 - **For a grid that stands up, in the XZ plane, turn the copies as one**: `weld(grid(…) of { … }) |> rotx(90°)`. The rows then go up. See
   [holes in a front](../combine/cut.md#holes-in-the-front).
 - `on face` puts the copies on a face, and each one points out of it.
+- **On a tube a row goes round it, and the rows follow each other along it.** `grid(rows: 3, cols: 5) on (tubular on pipe) of { … }` is
+  3 rings with 5 copies in each. A cylinder, a loft and a bar with flat sides have the same order.
 - On a face, `spread: (8%..60%, 15%..85%)` says which part of the face to fill. `face @ (0.65..1, 0..1)` is a part of the face too.
 - **On a face, a row has ONE step:** `linear(count: 5, gap: 0.2) on top of { … }`. `offset:` says the same. A range is a band to fill, in
   metres from the edge: `gap: 0.1..0.9`.

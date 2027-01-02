@@ -35,7 +35,9 @@ radio = shape {
 |---|---|
 | a part | `finish body with: steel` |
 | a flat face, by its normal | `finish (planar(normal: (0, 0, 1)) on body) with: steel` |
-| a round wall | `finish (cylindrical on tank) with: steel`, also `conical`, `spherical`, `tubular` |
+| a round wall | `finish (cylindrical on tank) with: steel`, also `conical`, `spherical` |
+| the sides of a pipe, a `loft` or an `extrude`, with no ends | `finish (tubular on post) with: steel` |
+| one of these sides | `finish (tubular(direction: (0, 1, 0)) on post) with: steel` |
 | the faces that a cut made | `finish (faces from hole) with: steel`, where `hole` is a `let` |
 | the edges that a `bevel` or a `round` made | `finish (faces(body, made: bevel)) with: steel` |
 | a side of a sheet | `finish panel.front with: steel`, after `double_sided` and `thicken` |

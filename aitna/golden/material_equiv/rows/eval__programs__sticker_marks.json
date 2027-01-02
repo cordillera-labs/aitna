@@ -1,8 +1,8 @@
 {
-  "baked": "149d0a3d39ae6f00:65d9817b4f680f6fa900c5740c6624650acd5f885194a4be33a713156a4efb5d",
+  "baked": "5cc7c29004ff9b79:b01227a10297fc56099c61a2d7dfcb125a0fc9fb841b4f8e9ae4e510df59e4aa",
   "in": [
     "assets"
   ],
-  "input_hash": "65d9817b4f680f6fa900c5740c6624650acd5f885194a4be33a713156a4efb5d",
+  "input_hash": "b01227a10297fc56099c61a2d7dfcb125a0fc9fb841b4f8e9ae4e510df59e4aa",
   "rel": "aitna/eval/programs/sticker_marks.aitna"
 }

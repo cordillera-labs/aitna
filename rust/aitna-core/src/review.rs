@@ -2871,7 +2871,7 @@ struct FinishReview {
 ///   names exactly ONE face; a count above one means the normal names a family.
 ///
 /// REFUSAL IS NOT AN EMPTY MATCH. Where [`crate::finish::resolve`] declines a
-/// construct the reference paints — a `tubular` selector, a relief-sugar target
+/// construct the reference paints — a relief-sugar target
 /// the wire cannot narrow — the port has NO answer for that finish. It records
 /// the refusal in [`Review::finish_errors`] and emits neither code, because a
 /// refusal reported as an empty match reads as an authoring defect.
@@ -5913,12 +5913,13 @@ t = shape {{
         let ir = ir_finished(
             &["rail"],
             r#"{"specificity": 3, "material": {"color": [1,0,0]},
-                "target": ["region", "rail", {"kind": "tubular", "caps": []}]}"#,
+                "target": ["region", "rail", {"kind": "provenance",
+                           "geo": {"$": "MeshData", "verts": [], "faces": []}}]}"#,
         );
         let fin = finish_advisories(&ir, &parts, &locals);
         assert!(fin.advisories.is_empty(), "a refusal is not an authoring defect");
         assert_eq!(fin.errors.len(), 1);
-        assert!(fin.errors["rail"].contains("tubular"));
+        assert!(fin.errors["rail"].contains("relief"));
     }
 
     #[test]

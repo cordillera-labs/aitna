@@ -21,10 +21,10 @@
 //! direction can differ, and every corpus consumer sweeps a `disc` profile,
 //! whose tube is invariant under both.
 
-use crate::chart::{geo_path_pieces, geom_param, peel_xf, surface_chart};
+use crate::chart::{geo_path_pieces, peel_xf, surface_chart};
 use crate::curve;
 use crate::geo::{Geo, Piece};
-use crate::geom::as_mat4;
+use crate::geom::{as_mat4, geom_param};
 use crate::mat4::{DirLaw, Mat4, Vec3};
 use crate::mesh::Mesh;
 use crate::pathmath::neumaier_sum;

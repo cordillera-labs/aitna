@@ -159,8 +159,8 @@ fn a_seat_has_the_same_place_at_each_geometry_detail() {
         let src = format!(
             "seats = shape {{\n  let rail: Path = {rail}\n  let tube: Solid = sweep(disc(0.3)) along rail\n  \
              let ribbon: Surface = sweep(segment((0.4, 0, 0), (0.8, 0.2, 0))) along rail\n  \
-             part on_tube = linear(count: 5, spread: 0.1..0.9, at: (0.5, 0.6)) on (tubular on tube) of {{ cube(0.05) }}\n  \
-             part on_ribbon = linear(count: 5, gap: 0.3, at: (0.4, 0.8)) on ribbon of {{ cube(0.05) }}\n  \
+             part on_tube = grid(rows: 5, cols: 1, spread: (0, 0.1..0.9), at: (0.6, 0.5)) on (tubular on tube) of {{ cube(0.05) }}\n  \
+             part on_ribbon = grid(rows: 5, cols: 1, gap: (0, 0.3), at: (0.8, 0.4)) on ribbon of {{ cube(0.05) }}\n  \
              part host = HOST\n}}\n"
         );
         let seats = src.replace("  part host = HOST\n", "");

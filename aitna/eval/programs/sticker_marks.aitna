@@ -50,21 +50,21 @@ sticker_marks = shape {
 
   part pipe = sweep(disc(0.06)) along arc((0, 0, 0), 0.3, 0, 1.6) |> rotx(90°) |> move((1.2, 0, 0))
   surface skin_p = tubular on pipe
-  surface valve = (letter |> scale(0.6)) on skin_p @ (30%, 50%)
-  surface tags = linear(count: 3, spread: 45%..85%) on skin_p of { badge(0.02) }
+  surface valve = (letter |> scale(0.6)) on skin_p @ (50%, 30%)
+  surface tags = grid(rows: 3, cols: 1, spread: (0, 45%..85%)) on skin_p of { badge(0.02) }
   emboss valve depth: 0.006 with: red
   finish tags with: steel
 
   part wheel = sweep(disc(0.05)) along circle(0.2) |> move((1.2, 0.8, 0))
   surface tyre = tubular on wheel
-  surface dots = linear(count: 5, spread: 0%..80%) on tyre of { badge(0.02) }
+  surface dots = grid(rows: 5, cols: 1, spread: (0, 0%..80%)) on tyre of { badge(0.02) }
   finish wheel with: cream
   finish dots with: red
 
   part bar = sweep(quad(0.12, 0.08) |> round(0.004)) along arc((0, 0, 0), 0.3, 0, 1.4) |> rotx(90°) |> move((1.8, 0, 0))
   surface skin_b = tubular on bar
-  surface groove = quad(0.03, 0.02) on skin_b @ (30%, 50%)
-  surface stud = quad(0.02) on skin_b @ (70%, 49%)
+  surface groove = quad(0.03, 0.02) on skin_b @ (50%, 30%)
+  surface stud = quad(0.02) on skin_b @ (49%, 70%)
   engrave groove depth: 0.01 with: red
   emboss stud depth: 0.01 with: steel
 }

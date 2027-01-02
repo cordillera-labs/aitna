@@ -1245,6 +1245,47 @@ def _tube_plane(marks):
     return start, lo, hi
 
 
+def _cut_diagonals(ob, marks):
+    """Divide the faces below the marks on the diagonals of their cells. The marks lie on the two
+    triangles of a cell, and Blender can show a cell as one face, which a relief cut. A cell that is
+    a parallelogram is the same with each diagonal."""
+    cuts = []
+    for m in marks:
+        c = m["cells"]
+        if "diagonal" not in c:
+            continue
+        nw = len(c["w"])
+        at = [Vector(p) for p in c["at"]]
+        for i in range(len(c["s"]) - 1):
+            for j in range(nw - 1):
+                k = (at[i * nw + j], at[(i + 1) * nw + j], at[(i + 1) * nw + j + 1], at[i * nw + j + 1])
+                if (k[0] - k[1] + k[2] - k[3]).length > 1e-3 * min(m["hw"], m["hh"]):
+                    cuts.append((k, k[0::2] if c["diagonal"] == 1 else k[1::2]))
+    if not cuts:
+        return
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    for k, (a, b) in cuts:
+        n = (k[2] - k[0]).cross(k[3] - k[1])
+        size = (b - a).length
+        if size < 1e-9 or n.length < 1e-18:
+            continue
+        n.normalize()
+        side = n.cross(b - a).normalized()
+        far = 1e-4 * size + max(abs((p - k[0]).dot(n)) for p in k)
+        # the faces of this cell: each corner in the cell, seen along its normal
+        ring = [(k[q], n.cross(k[(q + 1) % 4] - k[q])) for q in range(4)]
+        faces = [f for f in bm.faces if all(
+            abs((v.co - k[0]).dot(n)) <= far and all((v.co - p).dot(t) >= -far * max(t.length, 1e-9)
+                                                     for p, t in ring) for v in f.verts)]
+        if faces:
+            geom = faces + list({e for f in faces for e in f.edges}) + list({v for f in faces for v in f.verts})
+            bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-7 * size, plane_co=a, plane_no=side)
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+
+
 def _tube_faces(ob, marks):
     """The polygons below the marks of a tube, and `(w, s)` for each corner of them."""
     me, out = ob.data, {}
@@ -1255,23 +1296,22 @@ def _tube_faces(ob, marks):
     co = co.reshape(-1, 3)
     for m in marks:
         c = m["cells"]
-        at = np.asarray(c["at"], dtype=float)
-        nw = len(c["w"])
-        # the nodes of the mesh: each vertex on one of them has its place
-        d = np.linalg.norm(co[:, None, :] - at[None, :, :], axis=2) if len(co) * len(at) < 4e7 \
-            else np.stack([np.linalg.norm(co - q, axis=1) for q in at], axis=1)
-        k = d.argmin(axis=1)
-        on = d[np.arange(len(co)), k] < 1e-4 * round_
+        # a vertex on a node of the cells has its place, and one that a boolean made, inside a
+        # facet, has the place between the nodes
+        place, on = BK.on_cells(c, co, [(s, w) for s in c["s"] for w in c["w"]], 1e-4)
+        flat = 1e-6 * round_
+        # a side of the body that closes the ring has its corners on the cells and its middle off them
+        middle = np.array([tuple(p.center) for p in me.polygons]).reshape(-1, 3)
+        below = BK.on_cells(c, middle, c["xy"], 2e-2)[1]
         for p in me.polygons:
             vs = [me.loops[li].vertex_index for li in p.loop_indices]
-            if p.index in out or not all(on[v] for v in vs):
+            if p.index in out or not below[p.index] or not on[vs].all():
                 continue
-            cell = [(k[v] // nw, k[v] % nw) for v in vs]
-            if len({i for i, _ in cell}) == 1:
+            cell = place[vs]
+            if np.ptp(cell[:, 0]) < flat or np.ptp(cell[:, 1]) < flat:
                 continue                                    # an end cap: all on one line of `s`
             q, first = [], None
-            for i, j in cell:
-                s, w = c["s"][i], c["w"][j]
+            for s, w in cell.tolist():
                 s = s - ring * math.floor((s - start) / ring) if ring > 0.0 else s
                 if first is None:
                     mid = 0.5 * (lo[0] + hi[0])
@@ -1314,8 +1354,16 @@ def _tube_sheet(marks):
         a = ((s - ls[i]) / (ls[i + 1] - ls[i]))[..., None]
         b = ((w - lw[j]) / (lw[j + 1] - lw[j]))[..., None]
         xy = np.asarray(c["xy"], dtype=float).reshape(len(ls), len(lw), 2)
-        q = (xy[i, j] * (1 - b) + xy[i, j + 1] * b) * (1 - a) \
-            + (xy[i + 1, j] * (1 - b) + xy[i + 1, j + 1] * b) * a
+        if "diagonal" in c:
+            # flat facets: each triangle of a cell has its own plane
+            p00, p01, p10, p11 = xy[i, j], xy[i, j + 1], xy[i + 1, j], xy[i + 1, j + 1]
+            q = np.where(a >= b, p00 + (p10 - p00) * a + (p11 - p10) * b,
+                         p00 + (p01 - p00) * b + (p11 - p01) * a) if c["diagonal"] == 1 else \
+                np.where(a + b <= 1.0, p00 + (p10 - p00) * a + (p01 - p00) * b,
+                         p11 + (p01 - p11) * (1 - a) + (p10 - p11) * (1 - b))
+        else:
+            q = (xy[i, j] * (1 - b) + xy[i, j + 1] * b) * (1 - a) \
+                + (xy[i + 1, j] * (1 - b) + xy[i + 1, j + 1] * b) * a
         x0, y0, th = c["place"]
         cs, sn = math.cos(th), math.sin(th)
         px, py = q[..., 0] - x0, q[..., 1] - y0
@@ -1841,18 +1889,20 @@ def _mesh_center(obj):
     return (lo + hi) * 0.5
 
 
-def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
-    """The WALL of a swept tube: every face NOT on an end cap. A cap face's normal is
+def _polys_tubular(obj, sel, tol_deg=30.0):
+    """The WALL of a body that an outline makes along a way: every face NOT on an end cap, and of
+    those the named wall or side where the region has `walls` (`_polys_near`). A cap face's normal is
     ~parallel to the rail end-tangent AND its centre lies ~in that end plane; a closed
     rail (torus) has no caps, so the whole skin is the wall. `caps` = [(point, normal)].
 
     A HOLLOW (annulus-section) pipe has an OUTER wall and an inner BORE wall; the two are
     NOT distinguishable by normal direction (the mesh gives both outward normals), but they
     ARE cleanly separated by DISTANCE from the rail centreline — each wall face's distance
-    to its nearest rail point IS its section radius (bore = inner r, outer = outer r), a clean
+    to the rail IS its section radius (bore = inner r, outer = outer r), a clean
     bimodal split. `facing:inward` keeps the near (bore) cluster, `facing:outward` the far
     (outer) one; a SOLID disc-section tube is unimodal → outward is the whole skin, inward
     keeps nothing. Needs the rail centreline (`rail`); without it, the whole wall."""
+    caps, facing, rail = sel.get("caps") or [], sel.get("facing", "outward"), sel.get("rail")
     cap_c = math.cos(math.radians(tol_deg))
     dtol = max(1e-3, 0.02 * max(obj.dimensions))
     wall = set()
@@ -1866,10 +1916,17 @@ def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
                               for (pt, nr) in caps)
         if not on_cap:
             wall.add(p.index)
+    if sel.get("walls"):
+        return _polys_near(obj, sel, wall)
     if not rail or len(rail) < 2:
         return wall
-    rpts = [Vector(q) for q in rail]
-    dist = {idx: min((obj.data.polygons[idx].center - q).length for q in rpts) for idx in wall}
+    at = np.array([tuple(obj.data.polygons[idx].center) for idx in wall]).reshape(-1, 3)
+    near = np.full(len(at), np.inf)
+    for a, b in zip(np.asarray(rail, dtype=float), np.asarray(rail, dtype=float)[1:]):
+        d = b - a
+        t = np.clip((at - a) @ d / max(float(d @ d), 1e-300), 0.0, 1.0)
+        near = np.minimum(near, ((at - a - t[:, None] * d) ** 2).sum(1))
+    dist = dict(zip(wall, np.sqrt(near).tolist()))
     if not dist:
         return wall
     lo, hi = min(dist.values()), max(dist.values())
@@ -2048,6 +2105,35 @@ def _authored_runs(finishes):
             for run in runs for j in range(len(run))]
 
 
+def _polys_near(obj, sel, wall):
+    """Of the polygons `wall`, those whose middle is nearest to a facet of `sel["walls"][0]`, and
+    with a `side`, to a facet in the columns of that side. Rust twin: `finish.rs::near_wall`."""
+    tris, column = [], []
+    for w, grid in enumerate(sel["walls"]):
+        n = grid["cols"]
+        at = np.asarray(grid["at"], dtype=float).reshape(-1, n + 1, 3)
+        a, b, c, d = at[:-1, :-1], at[:-1, 1:], at[1:, 1:], at[1:, :-1]
+        tris.append(np.stack([np.stack([a, b, c], 2), np.stack([a, c, d], 2)], 2).reshape(-1, 3, 3))
+        column.append(np.repeat(np.tile(np.arange(n), len(at) - 1), 2) if w == 0
+                      else np.full(len(tris[-1]), -1))
+    tris, column, n = np.concatenate(tris), np.concatenate(column), sel["walls"][0]["cols"]
+    k0, k1 = sel.get("side") or (0, n)
+    o, e, f = tris[:, 0], tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]
+    ee, ef, ff = (e * e).sum(1), (e * f).sum(1), (f * f).sum(1)
+    den = np.maximum(ee * ff - ef * ef, 1e-300)
+    out = set()
+    for idx in wall:
+        q = np.array(obj.data.polygons[idx].center) - o
+        qe, qf = (q * e).sum(1), (q * f).sum(1)
+        u = np.clip((ff * qe - ef * qf) / den, 0.0, 1.0)
+        v = np.clip((ee * qf - ef * qe) / den, 0.0, 1.0 - u)
+        far = ((q - e * u[:, None] - f * v[:, None]) ** 2).sum(1)
+        k = int(column[int(far.argmin())])
+        if k >= 0 and any(k0 <= k + t < k1 for t in (-n, 0, n)):
+            out.add(idx)
+    return out
+
+
 def _select_polys(obj, sel, bdir=None, part=None):
     """A region selector descriptor → the set of matching polygon indices on `obj`.
     `part` is the geometry that `obj` shows, where the caller knows it."""
@@ -2059,8 +2145,7 @@ def _select_polys(obj, sel, bdir=None, part=None):
     if kind == "lateral":
         return _polys_lateral(obj, sel["axis"], sel["shape"], sel.get("facing", "outward"))
     if kind == "tubular":
-        return _polys_tubular(obj, sel.get("caps") or [],
-                              sel.get("facing", "outward"), sel.get("rail"))
+        return _polys_tubular(obj, sel)
     if kind == "provenance":
         polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"), part)
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
@@ -2366,6 +2451,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                     else _select_polys(ob, f.target[2], bdir, (geos or {}).get(ob.name)))
             tube = decal and "cells" in (decal.get("marks") or [{}])[0]
             if tube:
+                _cut_diagonals(ob, decal["marks"])
                 faces = _tube_faces(ob, decal["marks"])
                 idxs = sorted(faces)
             if not idxs:

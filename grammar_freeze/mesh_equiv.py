@@ -501,7 +501,7 @@ for _m in ("euler", "genus"):
 TOPOLOGY = ("components", "closed", "euler", "genus")
 
 # Parts whose TOPOLOGY metrics the REFERENCE does not reproduce run to run: (program, part) -> reason.
-# Volume, AABB and the probe distances stay gated on such a part. The table is empty. It held the two
+# Volume, AABB and the probe distances stay gated on such a part. It held the two
 # tanks of `fuel_depot` until 2027-01-01: their flap came from our own cleanup, `realize.py::_clean_coincident`,
 # which tore a mesh that the solver had closed (RESEARCH, "The Blender bake drifts TOPOLOGY").
 REFERENCE_UNSTABLE: dict[tuple[str, str], str] = {}

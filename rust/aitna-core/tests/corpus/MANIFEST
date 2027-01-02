@@ -452,6 +452,8 @@ eval__programs__traction_plate.aitna ACCEPT
 eval__programs__tram_on_bend_probe.aitna ACCEPT
 eval__programs__travel_probe.aitna ACCEPT
 eval__programs__truss_probe.aitna ACCEPT
+eval__programs__tubular_marks.aitna ACCEPT
+eval__programs__tubular_probe.aitna ACCEPT
 eval__programs__tuned_silo.aitna ACCEPT
 eval__programs__turbine_intake.aitna ACCEPT
 eval__programs__turn_about_own_middle_probe.aitna ACCEPT

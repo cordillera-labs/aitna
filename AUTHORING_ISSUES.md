@@ -9313,6 +9313,8 @@ ray for each point. The first one is a small change and answers this case. It al
 
 ## AF-499 — `gap:` on a ribbon does not give the distance that is written
 
+*Since 2027-01-01 `u` runs along the profile and `v` along the rail. The coordinates and the rows below have the order of before.*
+
 **Kind:** wrong placement, silent · both kernels, and both checkers · found with the lights of the race track (2026-12-31)
 
 **STATUS — FIXED, both kernels and both checkers (2026-12-31).**
@@ -9411,6 +9413,8 @@ mount with the mesh of the host, and warn when no triangle lies in it.
 
 ## AF-500 — a copy on a ribbon stands beside it when the profile is not centred on the rail
 
+*Since 2027-01-01 `u` runs along the profile and `v` along the rail. The coordinates and the rows below have the order of before.*
+
 **Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
 
 **STATUS — FIXED, both kernels (2026-12-31).** The law is in op-sem §3.8.
@@ -9447,6 +9451,8 @@ face of a stretched solid, a ribbon, and a cylinder that is stretched along its 
 metric spacing is `E-CAP` there, with the repair. An even scale and a mirror give the same numbers as before, bit for bit. No program of the corpus changes.
 
 ## AF-504 — `radius:` of a ring on a ribbon that bends is no circle
+
+*Since 2027-01-01 `u` runs along the profile and `v` along the rail. The coordinates and the rows below have the order of before.*
 
 **Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
 
@@ -9725,6 +9731,26 @@ part cabinet = loft(quad(1, 0.9) |> move((0, -0.35, 0)), quad(1, 0.35) |> move((
 
 It is `E-ARG` in both checkers where the text shows the heights as constants, and `E-ARG` in the build in each other case. A solid `hull` had the
 same rule. A loft of outlines or of open paths in one plane is a flat sheet, and it stays legal.
+
+## AF-530 — a closure parameter with the name of a part gives a false binding cycle
+
+**Kind:** the checker refuses a correct program · found in a probe of `scale:` (2027-01-01)
+
+**STATUS — FIXED (2027-01-01).**
+
+```aitna
+t = shape {
+  part bar = sweep(quad(0.1), scale: { s -> 1 - 0.5 * s }) along segment((0, 0, 0), (0, 0, 0.5))
+  part s = sphere(0.1) |> align(cap(at: end) on bar @ center)
+}
+```
+
+Both checkers said `E-CONSTR binding cycle through 'bar'`. The `s` of the closure is its own parameter, but the
+graph of the bindings read it as the part `s`. With `{ q -> 1 - 0.5 * q }` the program is valid.
+
+**Fix.** The graph of `check_binding_cycles` reads `refgraph.free_names` (`tree.rs::free_names`), which leaves out a name
+that a closure, a `fn` or a block binds itself. A block binds its locals in order, so `let b = b` in a block still reads
+the `b` outside.
 
 ## AF-501 — a cut leaves a face that lies back on the next one, with no message
 
