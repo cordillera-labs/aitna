@@ -161,6 +161,10 @@
   #chat-jump { min-height: 40px; border-radius: 20px; font-size: 14px; }
   .chat-raw summary { min-height: 40px; align-content: center; }
   .chat-raw pre { font-size: 12px; }
+  .failures-list { font-size: 14px; }
+  .failures-row summary { min-height: 48px; align-content: center; }
+  .failures-row summary span, .failures-row > p, .failures-none { font-size: 13px; }
+  .failures-modal button, .chat-failures { min-height: 40px; padding: 0 16px; font-size: 14px; }
   #chat-input-row { padding: 8px 12px; gap: 8px; }
   #chat-input { min-height: 72px; padding: 8px 10px; }
   #chat-go { width: 128px; }

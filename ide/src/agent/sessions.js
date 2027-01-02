@@ -51,7 +51,8 @@ export function createSessions({ history, session: shared, drawn, released, chan
 
   /**
    * Start one agent. `connection` is `{ provider, fetchImpl, limits, system, text, spent }`: `text` is the request as the
-   * model reads it, and `spent()` is the money that counts against the limit beside the cost of this agent.
+   * model reads it, and `spent()` is the money that counts against the limit beside the cost of this agent,
+   * and `failed` is for the failure log.
    * Answers the record. `record.done` resolves at the end.
    */
   async function start({ handle, base, request, locked, tier, path, connection, id = newId(), name = "" }) {
@@ -79,7 +80,7 @@ export function createSessions({ history, session: shared, drawn, released, chan
     return agent;
   }
 
-  async function work(agent, session, { provider, fetchImpl, limits = {}, system, text, spent = () => 0 }, say) {
+  async function work(agent, session, { provider, fetchImpl, limits = {}, system, text, spent = () => 0, failed }, say) {
     const messages = [];
     provider.pushUser(messages, text);
     let result;
@@ -91,6 +92,7 @@ export function createSessions({ history, session: shared, drawn, released, chan
           assistant: ({ text: said }) => { if (said.trim()) agent.answer = said.trim(); },
           tool: ({ phase, name }) => { if (phase === "start") say(doingText(name), name); },
           usage: changed,
+          failed,
         } });
     } catch (error) { result = { stop: STOP_REASONS.ERROR, detail: String(error?.message || error) }; }
 

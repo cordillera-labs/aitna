@@ -806,8 +806,8 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
   display: flex; align-items: center; justify-content: center;
 }
 #pp-modal-bg[hidden], #share-modal-bg[hidden], #preview-export-modal-bg[hidden], #image-export-modal-bg[hidden],
-#lost-parts-modal-bg[hidden] { display: none; }
-#preview-export-modal-bg, #image-export-modal-bg, #lost-parts-modal-bg {
+#lost-parts-modal-bg[hidden], #failures-modal-bg[hidden] { display: none; }
+#preview-export-modal-bg, #image-export-modal-bg, #lost-parts-modal-bg, #failures-modal-bg {
   /* above the menu that opens it */
   position: fixed; inset: 0; z-index: 100;
   background: color-mix(in srgb, var(--bg) 77%, transparent);
@@ -835,6 +835,21 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
 .pp-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .pp-modal-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, var(--edge)); }
 .pp-modal-ok:hover { border-color: var(--ok); }
+
+/* The failure log: one line for each call, and its tries behind a tap. */
+.failures-modal { display: flex; flex-direction: column; width: min(560px, calc(100vw - 24px)); max-height: min(640px, calc(100dvh - 24px)); }
+.failures-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.failures-head .pp-modal-title { margin: 0; }
+.failures-modal .pp-modal-actions[hidden] { display: none; }
+.failures-list { flex: 1; min-height: 0; overflow-y: auto; font-size: 12px; }
+.failures-row { border-bottom: 1px solid var(--edge); }
+.failures-row summary { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 8px 0; cursor: pointer; }
+.failures-row summary b { flex: 1 0 100%; font-weight: 500; }
+.failures-row.failed b { color: var(--err); }
+.failures-row summary span, .failures-row > p, .failures-none { color: var(--dim); font-size: 11px; overflow-wrap: anywhere; }
+.failures-row ol { margin: 0; padding-left: 20px; line-height: 1.5; overflow-wrap: anywhere; }
+.failures-row > p { margin: 6px 0 10px; }
+.chat-failures { margin-top: 6px; }
 
 /* -------------------------------------------- top notice banners --------- */
 /* Shared idiom for a dismissible top ribbon: shared-design (read-only,
