@@ -10,6 +10,9 @@
  * The redirect replaces the page. Thus the pending record also holds the data that
  * opens the same design again (`resume`, which `main.js` makes).
  *
+ * THE SIGN-IN IS NOT OFFERED NOW. The editor takes a pasted key (`connect-wizard.js`), also for OpenRouter, and
+ * no button starts this flow. The code and its tests stay, and `sign-in.js` still finishes a return at boot.
+ *
  * Nothing here reads a global. The caller passes `location`, `history`, the
  * storage, `crypto` and `fetch`, so the unit test drives the whole flow.
  * No function logs the code, the verifier or the key.
@@ -19,7 +22,7 @@ export const OPENROUTER_AUTH_URL = "https://openrouter.ai/auth";
 export const OPENROUTER_EXCHANGE_URL = "https://openrouter.ai/api/v1/auth/keys";
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 export const PENDING_KEY = "aitna-ide-openrouter";
-export const KEY_LABEL = "Aitna IDE";
+export const KEY_LABEL = "Aitna editor";
 export const DEFAULT_KEY_LIMIT_USD = 5;
 
 /**
@@ -31,7 +34,6 @@ export const OPENROUTER_MODELS = [
   "anthropic/claude-opus-5.6",
   "anthropic/claude-haiku-5.5",
   "openai/gpt-6.2-sol",
-  "google/gemini-4-argon",
 ];
 
 export function base64Url(bytes) {

@@ -12,7 +12,7 @@
  */
 
 import { TOOL_SPECS, dispatchTool } from "./tools.js";
-import { innerMessage, PASSES } from "./trouble.js";
+import { PASSES, aboutKey, innerMessage } from "./trouble.js";
 
 /**
  * The guardrail defaults, all overridable per session from the panel.
@@ -78,6 +78,24 @@ function cutOff({ usage: { output }, text, toolCalls }, limit) {
 
 const emit = (events, type, payload) => { try { events?.[type]?.(payload); } catch (error) { console.error(error); /* a UI sink must never break the loop */ } };
 
+/** A phone cuts the connection of a page in the background. So a new try waits until the page is back. */
+export function backAgain(signal, page = globalThis.document, net = globalThis.navigator) {
+  const here = () => !page || (!page.hidden && net?.onLine !== false);
+  if (here() || signal?.aborted) return Promise.resolve();
+  return new Promise((go) => {
+    const look = () => {
+      if (!here() && !signal?.aborted) return;
+      page.removeEventListener("visibilitychange", look);
+      for (const event of ["online", "pageshow"]) globalThis.removeEventListener?.(event, look);
+      signal?.removeEventListener("abort", look);
+      go();
+    };
+    page.addEventListener("visibilitychange", look);
+    for (const event of ["online", "pageshow"]) globalThis.addEventListener?.(event, look);
+    signal?.addEventListener("abort", look);
+  });
+}
+
 /**
  * Run ONE visitor turn to completion.
  *
@@ -94,6 +112,7 @@ const emit = (events, type, payload) => { try { events?.[type]?.(payload); } cat
  * @param {object} [o.events]  { assistant, tool, usage, error, phase }. `phase` says what goes on now:
  *   { phase: "wait" | "think" | "write" | "call" | "again" | "retry", name, until }
  * @param {function} [o.pause]  (ms, signal) -> Promise: the wait before a new try
+ * @param {function} [o.inReach]  (signal) -> Promise: the page is in sight and has a network
  * @param {object} [o.budget]  { usd, input, output } carried across turns
  * @param {function} [o.spent]  money that others spent under the same hard stop, in USD
  * @returns {Promise<{stop, detail, trouble, budget, steps, toolCalls}>}
@@ -101,7 +120,7 @@ const emit = (events, type, payload) => { try { events?.[type]?.(payload); } cat
 export async function runAgentTurn({
   provider, fetchImpl, system, messages, host,
   limits = {}, signal, events = {}, budget = { usd: 0, input: 0, output: 0 }, spent = () => 0,
-  tools = TOOL_SPECS, pause = sleep,
+  tools = TOOL_SPECS, pause = sleep, inReach = backAgain,
 }) {
   const cfg = {
     ...DEFAULT_LIMITS,
@@ -118,27 +137,33 @@ export async function runAgentTurn({
   };
   const phase = (name, more) => emit(events, "phase", { phase: name, ...more });
 
+  /** No key in an error text: it goes into the chat. */
+  const hide = (text) => provider.hide?.(text) ?? text;
   /** One model call: `{ json }`, or `{ trouble: { status, body, message, after } }`. */
   async function call(request) {
     let shown = "";
     const say = (name, tool) => { const key = `${name} ${tool || ""}`; if (key !== shown) { shown = key; phase(name, { name: tool }); } };
     say(cuts ? "again" : "wait");
+    let began = false;
     try {
       const response = await fetchImpl(request.url, {
         method: "POST", headers: request.headers, body: JSON.stringify(request.body), signal,
       });
       if (!response.ok) {
         const after = Number(response.headers?.get("retry-after")) * 1000 || 0;
-        return { trouble: { status: response.status, body: await response.text().catch(() => ""), message: response.statusText, after } };
+        const body = await response.text().catch(() => "");
+        return { trouble: { status: response.status, body: aboutKey(response.status, body) ? "" : hide(body), message: response.statusText, after } };
       }
       const streamed = response.headers?.get("content-type")?.includes("text/event-stream");
+      began = streamed;
       const json = await (streamed ? provider.readStream(response.body, say) : response.json());
       // A provider can answer 200 with an error in place of the answer.
       if (json?.error) return { trouble: { status: Number(json.error.code) || (json.error.type === "overloaded_error" ? 529 : 0),
-        body: JSON.stringify({ error: json.error }), message: innerMessage(json) } };
+        body: hide(JSON.stringify({ error: json.error })), message: hide(innerMessage(json)) } };
       return { json };
     } catch (error) {
-      return { trouble: { status: 0, body: "", message: String(error?.message || error) } };
+      // `broke`: the answer had started. The words of `message` are of the browser.
+      return { trouble: { status: 0, body: "", message: hide(String(error?.message || error)), broke: !!began } };
     }
   }
 
@@ -156,10 +181,11 @@ export async function runAgentTurn({
       answer = await call(request);
       if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
       const { trouble } = answer;
-      if (!trouble || tries >= cfg.retries || !PASSES.has(trouble.status) || trouble.after > LONGEST_PAUSE) break;
+      if (!trouble || tries >= cfg.retries || !(trouble.broke || PASSES.has(trouble.status)) || trouble.after > LONGEST_PAUSE) break;
       const wait = trouble.after || PAUSES[Math.min(tries, PAUSES.length - 1)];
-      phase("retry", { until: Date.now() + wait });
+      phase("retry", { until: Date.now() + wait, broke: !!trouble.broke });
       await pause(wait, signal);
+      if (trouble.broke) await inReach(signal);
       if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
     }
     if (answer.trouble) {

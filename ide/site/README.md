@@ -22,6 +22,8 @@ viewer.
 
 Every link of the output is relative, so the output works on each static host and below each
 path. Only the link previews need a full address: `site` in `models.json`, or `--url`.
+`--home ADDRESS` and `--editor ADDRESS` add links to a home page and an editor. `--canonical ADDRESS` is for a second copy: it
+names the address of the first copy to the search engines.
 `.github/workflows/deploy-site.yml` deploys to GitHub Pages, on a manual trigger. First set
 Settings, Pages, Source to "GitHub Actions".
 

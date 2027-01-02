@@ -44,4 +44,4 @@
 #pick-notice div { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 #pick-notice p { margin: 2px 0; }
 #pick-notice button { flex: 0 0 auto; padding: 2px 10px; font-size: 12px; }
-@media (max-width: 700px) { #pick-notice { top: 90px; } }
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) { #pick-notice { top: 90px; } }

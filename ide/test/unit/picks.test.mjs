@@ -11,7 +11,7 @@ import {
 import {
   captionOrder, MAX_OPTION_CELLS, planSheet, refuseValues, sheetMode, valueText, variantAccepts,
 } from "../../src/sheet/sampler.js";
-import { sheetRequest, sheetRow } from "../../src/sheet/agent.js";
+import { sheetRequest, sheetRow } from "../../src/sheet/request.js";
 import { countDesigns } from "../../src/design-count.js";
 import { panelParams, valueText as viewText } from "../../src/view/panel.js";
 
