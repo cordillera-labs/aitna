@@ -7,11 +7,11 @@ import { followed, program, SliderLink } from "../../shared/slider-link.mjs";
 import { DirectScene } from "../../shared/three-target.js";
 
 const link = (over = {}) => ({
-  version: 2, picks: {}, sliders: ["p"], channels: ["t"], baked: [], joints: ["m::j"],
+  version: 3, picks: {}, sliders: ["p"], channels: ["t"], baked: [], joints: ["m::j"],
   program: { params: ["p", "t"], tables: [], guards: [], outputs: [3, 4],
     steps: [["param", 0], ["param", 1], ["const", 2], ["mul", 0, 2], ["add", 1, 3]] },
   materials: { paint: { pbr: [[["pbrMetallicRoughness", "baseColorFactor", 1], 0]],
-    constants: [[1, 2, 0]] } },
+    constants: [[1, 2, 0]], marks: [] } },
   ...over,
 });
 
@@ -50,11 +50,11 @@ test("a guard and a number that is not finite give no value", () => {
 
 test("the link gives the rests, the materials and the table of each channel", () => {
   const l = new SliderLink(link({ program: { ...link().program, outputs: [4, 3] },
-    materials: { paint: { pbr: [], constants: [[0, 0, 1]] } } }));
+    materials: { paint: { pbr: [], constants: [[0, 0, 1]], marks: [] } } }));
   const tracks = { samples: 2, channels: { t: { values: [0, 1], joints: { "m::j": [9, 9], "m::k": [5, 6] } } } };
   const out = l.at((n) => ({ p: 3, t: 0.5 })[n], tracks);
   assert.deepEqual([...out.rests], [["m::j", 6.5]]);
-  assert.deepEqual(out.materials, [{ name: "paint", pbr: [], constants: [[0, 0, 6]] }]);
+  assert.deepEqual(out.materials, [{ name: "paint", pbr: [], constants: [[0, 0, 6]], marks: [] }]);
   assert.deepEqual(out.tracks.channels.t.joints, { "m::j": [6, 7], "m::k": [5, 6] });
   assert.deepEqual(tracks.channels.t.joints["m::j"], [9, 9], "the table of the build stays");
   // a table whose channel is not in the program cannot follow
@@ -72,7 +72,7 @@ test("the exact motion of a build follows the clock, and then the sliders of the
     channels: { t: { values: [0, 1], joints: { "m::j": [0, 2] } } } });
   assert.deepEqual(own.follow(() => 0.25), { "m::j": 0.5, "m::other": 0.25 });
   const l = new SliderLink(link({ program: { ...link().program, outputs: [4, 3] },
-    materials: { paint: { pbr: [], constants: [[0, 0, 1]] } } }));
+    materials: { paint: { pbr: [], constants: [[0, 0, 1]], marks: [] } } }));
   const at = (p, tracks) => l.at((n) => ({ p, t: 0.5 })[n], tracks).tracks;
   const first = at(3, own);
   assert.deepEqual(first.follow(() => 0.25), { "m::j": 6.25, "m::other": 0.25 });
@@ -89,7 +89,7 @@ const picks = { tint: { dusk: [0.25, 7, 0.5], "lib.sand": [0.5, 7, 0.125] } };
 
 test("a pick gives the numbers of its option, and an unknown option gives none", () => {
   const l = new SliderLink(link({ sliders: ["p", "tint"], channels: [], joints: [], program: tint, picks,
-    materials: { paint: { pbr: [], constants: [[0, 0, 0], [0, 2, 1]] } } }));
+    materials: { paint: { pbr: [], constants: [[0, 0, 0], [0, 2, 1]], marks: [] } } }));
   const at = (option) => l.at((n) => ({ p: 2, t: 0, tint: option })[n])?.materials[0].constants;
   assert.deepEqual(at("dusk"), [[0, 0, 0.5], [0, 2, 1]]);
   assert.deepEqual(at("lib.sand"), [[0, 0, 1], [0, 2, 0.25]]);
@@ -153,7 +153,7 @@ test("another slider, a pick, and an edit end the link", () => {
 test("a pick that the link follows keeps the link, and shows its option", () => {
   const { state, sliders } = ide({ sliders: ["p", "style"], joints: [], picks: { style: { plain: [1, 0, 0], wide: [4, 0, 0] } },
     program: { ...tint, params: ["p", "t", "style.0"], steps: [["param", 0], ["param", 2], ["mul", 0, 1]], outputs: [2] },
-    materials: { paint: { pbr: [], constants: [[0, 0, 0]] } } });
+    materials: { paint: { pbr: [], constants: [[0, 0, 0]], marks: [] } } });
   state.overrides = { style: "wide" };
   sliders.change();
   sliders.frame();
@@ -194,7 +194,7 @@ test("a number that the viewport cannot write waits for the build", () => {
 
 test("the link names the materials that it paints, while the screen has the newest numbers", () => {
   const { state, sliders } = ide({ joints: [], program: { ...link().program, outputs: [0] },
-    materials: { paint: { pbr: [], constants: [[0, 0, 0]] } } });
+    materials: { paint: { pbr: [], constants: [[0, 0, 0]], marks: [] } } });
   assert.deepEqual(sliders.painted, ["paint"]);
   state.overrides = { p: 2 };
   assert.equal(sliders.painted, null, "the next frame writes it");
@@ -223,7 +223,7 @@ async function painted() {
   data.set(new Uint8Array(pos.buffer), 0);
   data.set(new Uint8Array(normal.buffer), 36);
   data.set(new Uint8Array(new Uint32Array([0, 1, 2]).buffer), 72);
-  const snapshot = { data, manifest: { aitna_three: 4, shape: "m", kernels: "", textures: [],
+  const snapshot = { data, manifest: { aitna_three: 5, shape: "m", kernels: "", textures: [],
     materials: { paint: material },
     parts: [{ id: "m::a", name: "m__a", materials: ["paint"], geometry: { key: "g", vertices: 3,
       indices: 3, index: 72, groups: [{ start: 0, count: 3, material: 0 }],
@@ -239,16 +239,16 @@ test("the viewport writes all numbers or none", async () => {
   const { scene, mat } = await painted();
   assert.ok(mat instanceof THREE.Material);
   const green = [["pbrMetallicRoughness", "baseColorFactor", 1], 0.75];
-  assert.ok(scene.adjust([{ name: "paint", pbr: [green], constants: [] }]));
+  assert.ok(scene.adjust([{ name: "paint", pbr: [green], constants: [], marks: [] }]));
   assert.equal(mat.color.g, 0.75);
-  assert.equal(scene.adjust([{ name: "paint", pbr: [[green[0], 0.1], [["unknown"], 1]], constants: [] }]), false);
-  assert.equal(scene.adjust([{ name: "paint", pbr: [], constants: [[0, 0, 1]] }]), false);
+  assert.equal(scene.adjust([{ name: "paint", pbr: [[green[0], 0.1], [["unknown"], 1]], constants: [], marks: [] }]), false);
+  assert.equal(scene.adjust([{ name: "paint", pbr: [], constants: [[0, 0, 1]], marks: [] }]), false);
   assert.equal(mat.color.g, 0.75);
 });
 
 test("a material with new numbers is no resource of a later build", async () => {
   const { scene, snapshot, meshOf, mat } = await painted();
-  scene.adjust([{ name: "paint", pbr: [[["pbrMetallicRoughness", "baseColorFactor", 1], 0.75]], constants: [] }]);
+  scene.adjust([{ name: "paint", pbr: [[["pbrMetallicRoughness", "baseColorFactor", 1], 0.75]], constants: [], marks: [] }]);
   const again = await scene.build(snapshot);
   assert.notEqual(meshOf(again), mat);
   assert.equal(meshOf(again).color.g, 0.25, "the build shows its own value");

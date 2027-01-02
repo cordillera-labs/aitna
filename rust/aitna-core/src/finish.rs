@@ -165,6 +165,46 @@ pub struct PartMaterials {
     pub error: Option<String>,
 }
 
+impl PartMaterials {
+    /// Take the decals off the part. The faces below them carry the material of the host again,
+    /// as if the marks had no finish, and each decal is a layer of its own, bottom first.
+    pub fn lift_decals(&mut self) -> Vec<crate::decal::layer::Layer> {
+        if self.slots.iter().all(|s| s.decal.is_empty()) {
+            return Vec::new();
+        }
+        let mut lifted = Vec::new();
+        let mut slots: Vec<Slot> = Vec::new();
+        let mut new = Vec::with_capacity(self.slots.len());
+        // a decal with `alpha: 0` is no layer, and it does not split the material of the host
+        let bare = |s: &Slot| s.decal.is_empty() && s.clear.is_empty();
+        for s in self.slots.iter().filter(|s| bare(s)) {
+            slots.push(s.clone());
+        }
+        for (i, s) in self.slots.iter().enumerate() {
+            let host = Slot { decal: Vec::new(), clear: Vec::new(), ..s.clone() };
+            let at = slots.iter().position(|h| match bare(s) {
+                true => h.name == s.name,
+                false => Slot { name: s.name.clone(), ..h.clone() } == host,
+            });
+            new.push(at.unwrap_or_else(|| {
+                slots.push(host);
+                slots.len() - 1
+            }) as u32);
+            if !s.decal.is_empty() {
+                let of = self.tri_slot.iter().enumerate();
+                let tris: Vec<usize> = of.filter(|(_, k)| **k as usize == i).map(|(t, _)| t).collect();
+                if !tris.is_empty() {
+                    lifted.push((s.decal.clone(), tris));
+                }
+            }
+        }
+        self.tri_slot.iter_mut().for_each(|s| *s = new[*s as usize]);
+        self.slots = slots;
+        self.slot_uv.clear();
+        crate::decal::layer::layers(&lifted)
+    }
+}
+
 /// One part handed to [`apply_finishes`]: its export name, its symbolic Geo (the
 /// wire value), and its realized mesh in the part's OWN frame.
 ///

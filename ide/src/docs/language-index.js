@@ -181,6 +181,12 @@ export const LANGUAGE_PAGES = [
   "also": "animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation"
  },
  {
+  "name": "export/decals",
+  "title": "Decals that a game changes",
+  "summary": "Give a team colour, a number or an emblem a mesh and a material of its own in the file, so that a script changes it.",
+  "also": "--decals, layers, baked, sticker, emblem, livery, team colour, recolour, swap, badge, decal mesh, game engine"
+ },
+ {
   "name": "export/glb",
   "title": "The GLB file",
   "summary": "What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.",

@@ -10,6 +10,8 @@
  *      A newer value never stops the one that runs: a drag that is quicker than a build would show nothing.
  *   3. SETTLE: when the slider rests, the motion for the new values. The clock then goes on.
  *   4. LINK: the search for the sliders that are instant from now on.
+ *   5. AHEAD (`shared/ahead.js`): a build of each other option that changes only a decal. A pick then shows it at once.
+ *      This step waits for `want`: a page that the reader only looks at does not do it.
  * Before the reader touches a slider, `prepare` takes the steps 3 and 4 for the values of the source.
  *
  * A slider that WILL be instant does not start this again when it moves before step 4 is done. The steps go on
@@ -19,6 +21,7 @@
  * SNAPSHOT (`shared/three-target.js`). A browser that cannot draw one gets a GLB with baked textures.
  */
 import viewerWorkerUrl from "./viewer-worker.js?worker&url";
+import { Ahead } from "../../shared/ahead.js";
 import { clocksAt } from "../../shared/clip.js";
 import { InstantSliders } from "../../shared/instant.js";
 import { isHue } from "../../shared/params.js";
@@ -28,10 +31,11 @@ import { callWorker, makeWorkerClient, spawnClient } from "../../shared/worker-c
 const TIMEOUT_MS = 60_000;
 const REST_MS = 150;                       // the slider rests: make the motion
 const BAKE_MS = 400;
+const AHEAD_MS = 600;                      // the reader rests after a change: build the other options of a pick
 const TEXTURE_PX = 256;                    // as PREVIEW_BAKE_PX of the IDE
 const PIECES_PX = 512;                     // a bake at the full size takes 10 s for the crate, and this one 1 s
 const TARGET = "three";
-const STEPS = ["live", "settle", "bake", "link", "prepare"];   // the first one goes first
+const STEPS = ["live", "settle", "bake", "link", "prepare", "ahead"];   // the first one goes first
 
 const models = new Set();
 let client = null;
@@ -84,7 +88,8 @@ const keyOf = (params) => JSON.stringify(Object.entries(params).sort(([a], [b]) 
 export class LiveModel {
   constructor({ source, path, asset = null, manual = {}, clip = "", stage, on }) {
     Object.assign(this, { source, path, asset, manual, clip, stage, on, values: {}, base: {}, soon: null, late: false, unbaked: false,
-      revision: 0, needs: null, hand: false, tracks: null, rigged: null, posed: null });
+      revision: 0, needs: null, hand: false, tracks: null, rigged: null, posed: null,
+      ahead: new Ahead(), interest: null, full: false, moves: 0, whole: false });
     this.instant = new InstantSliders({
       program: () => path,
       params: () => this.asset?.params ?? {},
@@ -106,15 +111,32 @@ export class LiveModel {
 
   // `values` are those of the panel, and `base` those that the steps build. `soon` has the instant sliders of the last
   // link, or null before the first one. `late`: the newest values wait for the link. `unbaked`: the bake comes after it.
+  // `interest` is the param that the reader went to last, "" for the panel as a whole, or null before that.
+  // `full`: each option of the values of now is prepared.
 
   /** The values of the picture: those of the panel, and in a pose by hand those of the clocks. */
   get params() { return this.hand ? { ...this.values, ...this.manual } : this.values; }
+
+  /** The key of the builds that are made ahead: the motion of a clip is in them. */
+  get program() { return `${this.path}|${this.clip}`; }
 
   /** Build the first model, for a page without a prebuilt one. */
   start() { this.build("settle"); this.on.busy("model"); }
 
   /** The reader can go to the sliders soon: get ready, and show nothing of it. */
-  prepare() { if (!this.needs && !this.instant.holds) { this.needs = "prepare"; pump(); } }
+  prepare() { if (this.idle && !this.instant.holds) { this.needs = "prepare"; pump(); } }
+
+  /** The reader goes to the control `name`, or to the panel (""): its other options come first. */
+  want(name) {
+    if (name || this.interest === null) this.interest = name;
+    if (this.soon && !this.needs && !this.full) { this.needs = "ahead"; pump(); }
+  }
+
+  /** The step when nothing else waits. */
+  get last() { return this.interest === null ? null : "ahead"; }
+
+  /** Does nothing wait? The options that the worker makes ahead do not count. */
+  get idle() { return !this.needs || this.needs === "ahead"; }
 
   /** Do the newest values wait for the link that the steps make now? */
   get waits() { return !this.instant.shown && unlike(this.base, this.values).length > 0; }
@@ -128,15 +150,24 @@ export class LiveModel {
   /** Show these values. Only the newest request counts. Answers true when they are on screen now. */
   change(values, hand = this.hand) {
     const sameHand = hand === this.hand;
+    this.interest = unlike(this.values, values)[0] ?? this.interest ?? "";
+    this.moves++;
+    this.full = false;
     this.values = { ...values };
     this.hand = hand;
     this.instant.change();
     if (this.instant.holds) {
       this.instant.frame();
-      if (this.instant.shown) return true;
-    } else if (snapshots && sameHand && unlike(this.base, values).every((n) => this.#soon(n))) {
+      if (this.instant.shown) {
+        if (!this.needs) { this.needs = "ahead"; pump(); }
+        return true;
+      }
+    }
+    const ready = snapshots && !hand && sameHand && this.ahead.find(this.program, this.asset, values, this.stage.known());
+    if (ready) { this.#swap(ready); return true; }
+    if (!this.instant.holds && snapshots && sameHand && unlike(this.base, values).every((n) => this.#soon(n))) {
       this.late = true;
-      if (!this.needs) { this.needs = "prepare"; pump(); }
+      if (this.idle) { this.needs = "prepare"; pump(); }
       this.on.busy("model");
       return false;
     }
@@ -151,6 +182,17 @@ export class LiveModel {
     this.instant.change();
     this.build("settle");
     this.on.busy("motion");
+  }
+
+  // Show a build that is here. The exact build follows, with its link and the other options.
+  async #swap({ three }) {
+    this.build("settle");
+    this.whole = true;
+    const { base: params, asset, tracks } = this;     // the asset differs in its finishes alone
+    try {
+      if (!await this.stage.show({ three, asset, tracks }, { hand: null })) return;
+    } catch (error) { console.warn("aitna-view: a build that was made ahead:", error); return; }
+    this.on.picture({ asset, params, final: true, moving: true });
   }
 
   /** The clocks take the joints again. */
@@ -173,7 +215,7 @@ export class LiveModel {
   }
 
   /** Build the newest values, from this step on. */
-  build(step) { this.revision++; this.late = false; this.base = { ...this.values }; this.needs = step; pump(); }
+  build(step) { this.revision++; this.late = this.whole = this.full = false; this.base = { ...this.values }; this.needs = step; pump(); }
 
   stop() { models.delete(this); this.needs = null; this.revision++; }
 }
@@ -232,6 +274,8 @@ async function motion(current) {
 }
 
 const run = {
+  ahead,
+
   // A newer value does not stop this build.
   async live(model) {
     const { revision, base: values, hand } = model;
@@ -277,7 +321,7 @@ const run = {
       if (current() && reply.ok) reply = await call("session_bake_finish", { target: TARGET });
     }
     if (!current()) return;
-    model.needs = snapshots && !model.instant.holds ? "link" : null;
+    model.needs = !snapshots ? null : model.instant.holds ? model.last : "link";
     // The model on screen is right, only its textures are small, so this is no refusal.
     if (!reply.ok) { console.warn("aitna-view: the full textures failed:", reply.error); return; }
     await model.stage.show(snapshots ? { three: reply.three, asset, tracks: model.tracks } : reply.buf, { hand: model.hand && model.posed });
@@ -300,7 +344,7 @@ const run = {
       reply = await call("session_link");
       if (!current()) return;
     } while (reply.ok && reply.value.again);
-    model.needs = model.unbaked ? "bake" : null;
+    model.needs = model.unbaked ? "bake" : model.last;
     model.unbaked = false;
     let link = reply.ok ? reply.value.link : null;
     const late = unlike(model.base, model.values);
@@ -321,6 +365,19 @@ const run = {
   },
 };
 
+// The other options of a pick. The reader can move a slider at any time, and each message is short.
+async function ahead(model) {
+  const { revision, moves, interest } = model;
+  const current = () => revision === model.revision && moves === model.moves && interest === model.interest && [...models].every((m) => m.idle);
+  await pause(moves ? AHEAD_MS : REST_MS);
+  if (!current()) return;
+  if (snapshots && !model.hand) {
+    model.full = await model.ahead.fill({ program: model.program, source: model.source, path: model.path, clip: model.clip, asset: model.asset, params: model.values,
+      skip: model.instant.sliders, first: interest, known: () => model.stage.known(), call, isCurrent: current });
+  }
+  if (current()) model.needs = null;
+}
+
 function noSnapshots(error) {
   console.warn("aitna-view: this browser draws the model with textures:", error);
   snapshots = false;
@@ -339,7 +396,8 @@ async function settle(model, wait) {
   const table = await call("session_tracks");
   let reply = null;
   if (snapshots) {
-    reply = await call("session_three", { stage: "preview", size: TEXTURE_PX, known: model.stage.known() });
+    // the picture of a build that was made ahead has its full textures
+    reply = await call("session_three", { stage: model.whole ? "full" : "preview", size: TEXTURE_PX, known: model.stage.known() });
     if (!current()) return;
     if (!table.ok || !reply.ok) { refuse(model, table.error || reply.error); return; }
     const tracks = followed(table.value);

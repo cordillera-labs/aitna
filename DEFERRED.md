@@ -1386,3 +1386,17 @@ from ONE view, and it smears where the body turns away. It needs a word of its o
 (0, -1, 0)` is only a draft, and `along` has a meaning already for a sweep and a layout.
 
 **Trigger:** an asset that needs a straight stripe over a body with two curvatures.
+
+## Exports for one engine (2026-12-31)
+
+An export that only one engine can read is not built. Two things need one:
+
+- **A colour mask for a livery.** One texture says which area is paint 1, 2 or 3, and a small shader of the engine gives each
+  area its colour. Standard glTF cannot say it, so each engine needs a shader of its own.
+- **The decals of the engine.** An engine can project a decal on a surface, or give a material a depth offset. Then a mark needs
+  no gap to its host, and it does not flicker beyond the 20 m of `--decals layers`.
+
+**Why not now:** `--decals layers` works in each engine from a plain GLB (DECISIONS, "`--decals layers` gives each mark its own
+mesh and material").
+
+**Trigger:** work starts on an export for one engine, or a model needs a new colour for its complete hull at runtime.

@@ -14,23 +14,25 @@ beforeEach(() => {
 const pbr = (rgb, more) => ({ pbr: { pbrMetallicRoughness: { baseColorFactor: [...rgb, 1], metallicFactor: 0,
   roughnessFactor: 0.5, ...more } } });
 const GREEN = [0.25, 0.5, 0.125], NAVY = [0, 0.125, 0.5];
-const MARKS = { index: 0 };
+// one mask, of a white stencil
+const MARKS = { uv: "uv", masks: [{ index: 0 }], rows: [[1, 1, 1, 0.5], [0, 0, 0, 0]] };
 
 // The model of a crate: `paint`, a stencil over the paint, and oak with a pattern.
 async function crate(rgb = GREEN) {
-  const materials = { paint: pbr(rgb), stencil: { ...pbr(rgb, { baseColorTexture: MARKS }), marks: true },
+  const materials = { paint: pbr(rgb), stencil: { ...pbr(rgb), marks: MARKS },
     oak: { ...pbr([1, 1, 1]), shader: { glsl: "", channels: ["base_colour"], inputs: [], constants: [[1, 1, 1, 1]] } } };
   const data = new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0]).buffer);
   new Uint32Array(data.buffer, 36, 3).set([0, 0, 0]);
   const closed = [];
   const scene = new DirectScene({ decodeImage: async () => ({ width: 1, height: 1, close: () => closed.push("model") }) });
-  const built = await scene.build({ data, manifest: { aitna_three: 4, shape: "crate", kernels: "", materials,
+  const built = await scene.build({ data, manifest: { aitna_three: 5, shape: "crate", kernels: "", materials,
     textures: [{ key: "t", sampler: 1, mime: "image/png", offset: 0, length: 4 }],
     parts: Object.keys(materials).map((name) => ({ id: name, name, materials: [name], geometry: { key: name, vertices: 3,
       indices: 3, index: 36, groups: [{ start: 0, count: 3, material: 0 }],
       attributes: [{ name: "position", size: 3, offset: 0 }] } })) } });
   scene.commit(built);
-  const adjust = (to) => scene.adjust(["paint", "stencil"].map((name) => ({ name, constants: [],
+  const adjust = (to, ink) => scene.adjust(["paint", "stencil"].map((name) => ({ name, constants: [],
+    marks: name === "stencil" && ink ? ink.map((x, i) => [0, i, x]) : [],
     pbr: to.map((x, i) => [["pbrMetallicRoughness", "baseColorFactor", i], x]) })));
   return { scene, adjust, closed };
 }
@@ -60,16 +62,17 @@ test("a material of the pieces takes the numbers of its name, and a pattern has 
   raster.addEventListener("dispose", () => { freed++; });
   for (const m of [paint, stencil]) scene.lend(m.name, m)();
   assert.deepEqual([rgbOf(paint), rgbOf(stencil), freed], [NAVY, NAVY, 1]);
-  assert.notEqual(stencil.map, raster, "the raster with the old paint is gone");
-  const { version, map } = stencil;
-  adjust(GREEN);
-  scene.lend("stencil", stencil)();
-  assert.deepEqual([rgbOf(stencil), stencil.version, stencil.map], [GREEN, version, map], "the next colour needs no new shader");
-
-  const shader = { ...THREE.ShaderLib.standard };
+  assert.equal(stencil.map, null, "the raster with the old paint is gone");
+  const { version } = stencil;
+  const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
   stencil.onBeforeCompile(shader);
-  assert.match(shader.fragmentShader, /aitnaMarks\.rgb \+ \(1\.0 - aitnaMarks\.a\) \* diffuseColor\.rgb/);
-  assert.doesNotMatch(shader.fragmentShader, /<map_fragment>/);
+  const row = shader.uniforms.aitnaMarkRows.value[0];
+  assert.deepEqual(row.toArray(), [1, 1, 1, 0.5]);
+  adjust(GREEN, [0.5, 0.25, 0]);
+  scene.lend("stencil", stencil)();
+  assert.deepEqual([rgbOf(stencil), row.toArray(), stencil.version], [GREEN, [0.5, 0.25, 0, 0.5], version],
+    "the next colours need no new shader");
+  assert.match(shader.fragmentShader, /aitnaKeep_ \* diffuseColor\.rgb \+ aitnaW\[0\] \* aitnaMarkRows\[0\]\.rgb/);
   scene.clear();
   assert.deepEqual(closed, [], "the pieces still show the picture of the stencil");
 });

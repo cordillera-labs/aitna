@@ -13,10 +13,10 @@
  * takes them again by key, so an edit of one part uploads one part.
  */
 import * as THREE from "three";
-import { MARKS } from "./shaders/surface/marks.js";
+import { markTexts } from "./shaders/surface/marks.js";
 import { reliefNormal } from "./shaders/surface/relief.js";
 
-const VERSION = 4;
+const VERSION = 5;
 const GL_ATTRIBUTES = { 2: 2, 3: 3, 4: 4 };
 const INPUT = { P: "aitnaP", G: "aitnaG", N: "aitnaN", U0: "uv", U1: "uv1", U2: "uv2", U3: "uv3" };
 
@@ -84,14 +84,46 @@ diffuseColor.rgb = aitnaBase;`);
   material.customProgramCacheKey = () => text;
 }
 
-// ---- the decals over a colour -------------------------------------------------
+// ---- the decals over their host ------------------------------------------------
 
-// The raster of a `marks` record holds the decals alone: their colour times their cover, and
-// the cover as the alpha. The colour of the host stays a number of the material.
-function showMarks(shader) {
-  const at = "#include <map_fragment>";
-  if (!shader.fragmentShader.includes(at)) fail("no shader chunk map_fragment");
-  shader.fragmentShader = shader.fragmentShader.replace(at, MARKS);
+// The masks of a material: `{ uv, textures, rows }`. Not in `userData`, because a copy of a material copies that.
+const MASKS = new WeakMap();
+/** The numbers of the pattern and of the decals of a material: the writes of a slider link go there. */
+export const rowsOf = (mat) => ({ constants: mat.userData.aitnaK, marks: MASKS.get(mat)?.rows });
+
+// Put the decals of a slot over the look of its host, which can be a number, a raster or a pattern (`markTexts`).
+function showMarks(material, { uv, masks, rows, colour, gloss, light }, texture) {
+  const own = {
+    uv,
+    textures: Object.fromEntries([
+      ...masks.map((m, i) => [`aitnaMask${i}`, texture(m, THREE.NoColorSpace)]),
+      ...(colour ? [["aitnaMarkColour", texture(colour, THREE.SRGBColorSpace)]] : []),
+      ...(gloss ? [["aitnaMarkGloss", texture(gloss, THREE.NoColorSpace)]] : []),
+      ...(light ? [["aitnaMarkLight", texture(light, THREE.SRGBColorSpace)]] : [])]),
+    rows: rows.map((r) => new THREE.Vector4(...r)),
+  };
+  MASKS.set(material, own);
+  const below = material.onBeforeCompile;
+  const names = Object.keys(own.textures);
+  const count = rows.length / 2;
+  material.onBeforeCompile = (shader, renderer) => {
+    below.call(material, shader, renderer);
+    shader.uniforms.aitnaMarkRows = { value: own.rows };
+    for (const name of names) shader.uniforms[name] = { value: own.textures[name] };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\n${uv === "uv" ? "" : `attribute vec2 ${uv};\n`}varying vec2 vAitnaMark;`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvAitnaMark = ${uv};`);
+    for (const [chunk, text] of markTexts({ uv, rows: rows.length, masks: masks.length, names })) {
+      const at = `#include <${chunk}>`;
+      if (!shader.fragmentShader.includes(at)) fail(`no shader chunk ${chunk}`);
+      shader.fragmentShader = shader.fragmentShader.replace(at, `${text}\n${at}`);
+    }
+  };
+  const key = material.customProgramCacheKey;
+  // The key of a plain material is the text of its hook, which is the same for each number of masks.
+  const plain = !Object.hasOwn(material, "customProgramCacheKey");
+  const text = `marks|${uv}|${count}|${names}`;
+  material.customProgramCacheKey = () => (plain ? text : `${key.call(material)}|${text}`);
 }
 
 // ---- a glTF material record, by the rules of `GLTFLoader` ----------------------
@@ -125,10 +157,7 @@ function standardMaterial(name, { pbr: rec, shader, marks }, texture, kernels) {
   if (rec.normalTexture) mat.normalMap = texture(rec.normalTexture, THREE.NoColorSpace);
   if (rec.emissiveTexture) mat.emissiveMap = texture(rec.emissiveTexture, THREE.SRGBColorSpace);
   if (shader) patternShader(mat, shader, kernels);
-  if (marks) {
-    mat.userData.marks = true;
-    mat.onBeforeCompile = showMarks;
-  }
+  if (marks) showMarks(mat, marks, texture);
   return mat;
 }
 
@@ -191,6 +220,12 @@ function readGeometry(rec, data, id) {
 // The images that a material outside of the scene shows too (`DirectScene.lend`).
 const lent = new WeakSet();
 const MAPS = ["map", "metalnessMap", "roughnessMap", "normalMap", "emissiveMap"];
+// Each texture of a material, with the attribute that it reads.
+const reads = (mat) => {
+  const { uv, textures } = MASKS.get(mat) ?? { textures: {} };
+  return [...MAPS.map((slot) => mat[slot]).filter(Boolean).map((t) => [t, t.channel ? `uv${t.channel}` : "uv"]),
+    ...Object.values(textures).map((t) => [t, uv])];
+};
 const DISPOSE = {
   geometries: (g) => g.dispose(),
   materials: (m) => m.dispose(),
@@ -285,8 +320,9 @@ export class DirectScene {
         return mat;
       };
       const bring = (mat) => {
+        const own = new Set(reads(mat).map(([t]) => t));
         for (const [k, t] of live.textures) {
-          if (!MAPS.some((slot) => mat[slot] === t)) continue;
+          if (!own.has(t)) continue;
           next.textures.set(k, t);
           const image = k.slice(0, k.indexOf("/"));
           if (live.images.has(image)) next.images.set(image, live.images.get(image));
@@ -296,9 +332,8 @@ export class DirectScene {
       const kept = (name, geometry) => {
         const rec = manifest.materials[name];
         if (!keepRasters || !rec || rec.shader || JSON.stringify(rec).includes('"index"')) return null;
-        const reads = (m) => MAPS.map((slot) => m[slot]).filter(Boolean);
         const [key, mat] = [...live.materials].find(([, m]) => m.name === name && reads(m).length) ?? [];
-        if (!mat || reads(mat).some((t) => !geometry.hasAttribute(t.channel ? `uv${t.channel}` : "uv"))) return null;
+        if (!mat || reads(mat).some(([, uv]) => !geometry.hasAttribute(uv))) return null;
         next.materials.set(key, mat);
         bring(mat);
         return mat;
@@ -365,18 +400,19 @@ export class DirectScene {
   adjust(materials) {
     const writes = [];
     const changed = new Set();
-    for (const { name, pbr, constants } of materials) {
+    for (const { name, pbr, constants, marks } of materials) {
       const mats = [...this.#live.materials].filter(([, m]) => m.name === name);
       for (const [key, mat] of mats) {
-        const rows = mat.userData.aitnaK ?? [];
         for (const [path, x] of pbr) {
           const write = writerOf(mat, path);
           if (!write) return false;
           writes.push(() => write(x));
         }
-        for (const [row, col, x] of constants) {
-          if (!rows[row]) return false;
-          writes.push(() => rows[row].setComponent(col, x));
+        for (const [rows, list] of [[rowsOf(mat).constants, constants], [rowsOf(mat).marks, marks]]) {
+          for (const [row, col, x] of list) {
+            if (!rows?.[row]) return false;
+            writes.push(() => rows[row].setComponent(col, x));
+          }
         }
         changed.add(key);
       }
@@ -399,17 +435,21 @@ export class DirectScene {
    */
   lend(name, mat) {
     const own = [...this.#live.materials.values()].find((m) => m.name === name);
-    const others = MAPS.filter((slot) => slot !== "map");
-    if (!own || own.type !== mat.type || own.userData.aitnaK || others.some((slot) => own[slot] || mat[slot])) return null;
-    if (own.map ? !own.userData.marks || mat.map?.channel !== own.map.channel : mat.map) return null;
+    const has = (m) => MAPS.some((slot) => m[slot]);
+    if (!own || own.type !== mat.type || own.userData.aitnaK) return null;
+    const marks = MASKS.get(own);
+    // the raster of the file holds what the masks and the numbers show; another raster is not in the scene
+    if (has(own) || (marks ? marks.uv !== "uv" || !(MASKS.has(mat) || has(mat)) : has(mat))) return null;
     return () => {
-      const old = mat.map;
+      const old = new Set(MAPS.map((slot) => mat[slot]).filter(Boolean));
       mat.copy(own);
-      if (old === own.map) return;
-      old.dispose();
-      own.map.userData.lent = true;
-      lent.add(own.map.image);
+      for (const t of old) { t.dispose(); t.source?.data?.close?.(); }
+      if (!marks || MASKS.get(mat) === marks) return;
+      // the numbers are those of the scene from here on: the two materials share the rows
+      MASKS.set(mat, marks);
+      for (const t of Object.values(marks.textures)) lent.add(t.image);
       mat.onBeforeCompile = own.onBeforeCompile;
+      mat.customProgramCacheKey = own.customProgramCacheKey;
       mat.needsUpdate = true;
     };
   }

@@ -73,6 +73,16 @@ BUILT: `--merge parts|all|none`, on by default (DECISIONS, "An export merges the
 the limit of 32 KiB for a copy; the triangles and the draws in the export panel BEFORE a download; one palette for all plain colours of a moving
 group (the engine-ready plan, Part 3, rule 2), which is the large gain for a machine.
 
+## 2026-12-31 — decals as meshes (branch `feat/decal-layers`)
+
+BUILT: `--decals baked|layers`, `baked` by default (DECISIONS, "`--decals layers` gives each mark its own mesh and material"). Open: an
+option for the view distance; a choice in the export panel of the editor, beside **Merge**; a look at the
+files in Unity and in Unreal; a mark on a round wall whose size moves keeps its size too, as one on a flat face does.
+
+The steps on the triangle of `warning_placard` are in its artwork: a PNG of 32 × 32 pixels with an alpha of 0 or 255, so one pixel
+is 5.25 mm. The raster already has 8 texels for each pixel, so a larger one shows the same steps. Give the program a larger
+picture, or write the triangle as a `polygon`: its edge is then sharp in both modes, and `layers` cuts it with no transparency.
+
 ## 2026-12-29 — the history of a design in the IDE (MERGED as #155)
 
 `ide/README.md`, "The history", has the table of the actions. Named checkpoints hold the small edits

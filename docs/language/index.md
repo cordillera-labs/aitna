@@ -219,6 +219,8 @@ is normative.
 
 - [Clips](export/clips.md): `clip` gives a motion a name of its own, so that a game can play it alone. Set how many keys it gets.
   *Also: animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation.*
+- [Decals that a game changes](export/decals.md): Give a team colour, a number or an emblem a mesh and a material of its own in the file, so that a script changes it.
+  *Also: --decals, layers, baked, sticker, emblem, livery, team colour, recolour, swap, badge, decal mesh, game engine.*
 - [The GLB file](export/glb.md): What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.
   *Also: glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy.*
 - [One motion after the other](export/sequences.md): `sequence` plays clips one after the other in one animation: a door opens, and then the leg swings out.

@@ -93,6 +93,8 @@ outgoingLight += cutLight * diffuseColor.rgb;
       // the mean colour of a raster stands for the inside
       .replace(/texture2D\(\s*(map|roughnessMap|metalnessMap|emissiveMap)\s*,\s*(\w+)\s*\)/g,
         "textureLod($1, $2, 14.0)")
+      // a decal is on the surface alone
+      .replace(/texture2D\(aitnaMa\w+, vAitnaMark\)/g, "vec4(0.0)")
       // the pattern and the light read the point on the cut
       .split("\n").map((l) => (/^\s*varying/.test(l) ? l : l
         .replace(/\bvAitnaP\b/g, "cutP").replace(/\bvAitnaG\b/g, "cutG").replace(/\bvAitnaN\b/g, "cutM")

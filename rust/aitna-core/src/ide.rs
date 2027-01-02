@@ -40,7 +40,7 @@ pub fn geo_hash(ir: &AssetIR) -> String {
         .iter()
         .map(|p| serde_json::json!([p.id, p.geo]))
         .collect();
-    let mats: Vec<serde_json::Value> = ir.finishes.clone();
+    let mats: Vec<serde_json::Value> = crate::ir::wire_finishes(&ir.finishes);
     // hash the 6.0 WIRE form (`ir.geo_to_json`): the exact side records stand
     // in their fields' place
     let (mut geo, mut mats) = (serde_json::Value::Array(geo), serde_json::Value::Array(mats));

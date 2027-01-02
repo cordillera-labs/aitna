@@ -2217,6 +2217,104 @@ fence = shape {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn a_decal_is_in_the_picture_or_a_mesh_of_its_own() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-decals-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("sign.aitna");
+    let program = "
+sign = shape {
+  part board = box((-0.5, 0, 0), (0.5, 0.02, 0.4))
+  surface front = planar(normal: (0, 1, 0)) on board
+  surface badge = quad(0.2, 0.1) on front @ (30%, 50%)
+  surface dot = disc(0.02) on front @ (30%, 50%)
+  finish board with: material(base_colour: (0.5, 0.5, 0.5))
+  finish badge with: material(name: \"Paint\", base_colour: (0.8, 0.02, 0.02), metallic: 1, roughness: 0.2)
+  finish dot with: material(base_colour: (1, 1, 1))
+}
+";
+    std::fs::write(&src, program).unwrap();
+    let run = |flags: &[&str]| {
+        let out = dir.join("sign.glb");
+        let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&out)
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        let glb = std::fs::read(&out).unwrap();
+        (glb, String::from_utf8_lossy(&r.stdout).into_owned())
+    };
+    let (default, _) = run(&[]);
+    assert!(default == run(&["--decals", "baked"]).0);
+    let doc = glb_json(&default).0;
+    assert_eq!(doc["nodes"].as_array().unwrap().len(), 1);
+    assert!(doc["images"].is_array());
+
+    let (layers, said) = run(&["--decals=layers", "--json"]);
+    let review: serde_json::Value = serde_json::from_str(said.lines().next().unwrap()).unwrap();
+    assert_eq!(
+        review["decals"],
+        serde_json::json!({ "mode": "layers", "marks": 2 })
+    );
+    let doc = glb_json(&layers).0;
+    assert!(
+        doc["images"].is_null(),
+        "a plain rectangle and a disc need no picture"
+    );
+    let nodes = doc["nodes"].as_array().unwrap();
+    let names: Vec<&str> = nodes.iter().map(|n| n["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["board", "board__badge", "board__dot"]);
+    assert_eq!(nodes[0]["children"], serde_json::json!([1, 2]));
+    let drawn = |i: usize| {
+        let mesh = nodes[i]["mesh"].as_u64().unwrap() as usize;
+        let p = &doc["meshes"][mesh]["primitives"][0];
+        let at = |v: &serde_json::Value| v.as_u64().unwrap() as usize;
+        (
+            doc["materials"][at(&p["material"])].clone(),
+            doc["accessors"][at(&p["attributes"]["POSITION"])].clone(),
+        )
+    };
+    let (paint, _) = drawn(1);
+    assert_eq!(paint["name"], "badge");
+    assert_eq!(
+        paint["pbrMetallicRoughness"]["baseColorFactor"],
+        serde_json::json!([0.8, 0.02, 0.02, 1.0])
+    );
+    assert_eq!(paint["pbrMetallicRoughness"]["roughnessFactor"], 0.2);
+    // the front is at -z in the file: the badge is 0.5 mm in front of it, and the dot 0.5 mm more
+    let front = drawn(0).1["min"][2].as_f64().unwrap();
+    for (i, level) in [(1, 1.0), (2, 2.0)] {
+        let gap = front - drawn(i).1["min"][2].as_f64().unwrap();
+        assert!((gap / (level * 4.768e-4) - 1.0).abs() < 1e-3, "{gap}");
+    }
+
+    // the name of the `surface` is not in the wire
+    let wire = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .arg("compile")
+        .arg(&src)
+        .arg("--json")
+        .output()
+        .unwrap();
+    let wire = String::from_utf8_lossy(&wire.stdout).into_owned();
+    assert!(
+        wire.contains("decal\\\"") && !wire.contains("badge"),
+        "{wire}"
+    );
+
+    let bad = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb", "--decals", "both"])
+        .arg(&src)
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("--decals must be baked or layers"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A motion that no GLB shows stops the export, and `--force` writes the file and says so.
 #[test]
 fn a_motion_that_a_glb_cannot_show_stops_the_export() {
