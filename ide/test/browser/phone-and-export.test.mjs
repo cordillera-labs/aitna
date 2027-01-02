@@ -65,10 +65,17 @@ test("the drawer of a phone follows the finger, and a tap of its tab closes it",
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   };
   const is = (state) => page.waitForFunction((s) => document.querySelector("#layout").dataset.drawer === s, state, { timeout: 5_000 });
+  const tall = () => page.evaluate(() => document.querySelector("#editor-pane").offsetHeight);
+  const near = async (height) => assert.ok(Math.abs(await tall() - height) < 3, `${await tall()} px, and not ${height}`);
+  const closed = await tall();
   await pull(-280); await is("half");
-  await pull(-340); await is("full");
+  await near(closed + 280);
+  await pull(-150); await is("half");
+  await near(closed + 430);
+  await pull(-240); await is("full");
   await pull(600); await is("closed");
   await page.tap("#drawer-grip"); await is("half");
+  await near(closed + 430);                             // the height that the person gave it
   await page.tap("#drawer-grip"); await is("closed");
   await page.tap("#mode-history"); await is("half");
   await page.tap("#mode-variants"); await is("half");
@@ -98,7 +105,7 @@ test("the model stays in sight at each step of a drag of the drawer", { timeout:
   assert.deepEqual(steps.filter((sum) => sum === 0), [], "a step shows an empty canvas");
 });
 
-test("the Motion tab has the slider that explodes a model, and it is the one over the model", { timeout: 120_000 }, async (t) => {
+test("the Motion tab has the slider that explodes a model, and nothing of it is over the model", { timeout: 120_000 }, async (t) => {
   const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
   await openModel(page, "crate", `crate = shape {
   part box = cube(0.5)
@@ -109,6 +116,8 @@ test("the Motion tab has the slider that explodes a model, and it is the one ove
   await page.waitForFunction(() => window.__ideTest.explosionTest().pieces.length === 6);
   await page.tap("#mode-motion");
   await page.waitForSelector("#explosion-row", { state: "visible" });
+  assert.equal(await page.isVisible("#explosion-bar"), false);
+  assert.match(await page.textContent("#explosion-view .note"), /not saved/);
   const seen = () => page.evaluate(() => ({ over: document.querySelector("#explosion-slider").value,
     tab: document.querySelector("#explosion-slider-row").value, note: document.querySelector("#explosion-row .val").textContent,
     label: document.querySelector("#explosion-row label").textContent,
@@ -123,6 +132,61 @@ test("the Motion tab has the slider that explodes a model, and it is the one ove
   await openModel(page, "plain", "plain = shape {\n  part box = cube(0.5)\n}\n");
   await page.waitForFunction(() => document.querySelector("#explosion-row").hidden);
   assert.match((await seen()).nothing, /Nothing in this model moves/);
+});
+
+test("the tree of a phone zooms under two fingers, and the details of a version fold away", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
+  await openModel(page, "cabinet", siteModel("cabinet"));
+  await page.tap("#mode-history");
+  await page.waitForSelector(".hist-card.is-current");
+  await page.evaluate(async () => {
+    const { api, handle } = window.__ideTest.history, text = window.__ideTest.getState().source ?? "";
+    let parent = handle().current;
+    for (let i = 1; i < 14; i++) ({ id: parent } = await api().record(handle(), { path: "cabinet.aitna", source: `${text}# ${i}\n`, files: {}, params: {} }, { kind: "type" }, { parent, checkpoint: true }));
+    window.__ideTest.setPaneView("history", true);
+  });
+  const tall = (selector) => page.evaluate((s) => document.querySelector(s).getBoundingClientRect().height, selector);
+  const room = await tall(".hist-scroll");
+  await page.tap(".hist-title");
+  assert.equal(await page.locator(".hist-tools").count(), 0, "the details are away");
+  assert.ok(await tall(".hist-scroll") > room + 40, `${room} px, then ${await tall(".hist-scroll")}`);
+  await page.tap(".hist-fold");
+  assert.equal(await page.isVisible(".hist-tools"), true);
+  await page.tap(".hist-fold");
+
+  const level = () => page.evaluate(() => Number(document.querySelector(".hist-tree").style.zoom || 1));
+  await page.getByRole("button", { name: "Every edit" }).tap();
+  const grip = await page.locator("#drawer-grip").boundingBox();
+  await page.mouse.move(grip.x + 100, grip.y + 8);
+  await page.mouse.down();
+  for (let k = 1; k <= 8; k++) await page.mouse.move(grip.x + 100, grip.y + 8 - 40 * k);
+  await page.mouse.up();
+  const cdp = await page.context().newCDPSession(page);
+  const box = await page.locator(".hist-scroll").boundingBox();
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const two = (apart) => [{ x, y: y - apart / 2, id: 0 }, { x, y: y + apart / 2, id: 1 }];
+  const pinch = async (from, to) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: two(from) });
+    for (let k = 1; k <= 8; k++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: two(from + (to - from) * k / 8) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await pinch(160, 80);
+  assert.ok(Math.abs(await level() - 0.5) < 0.05, `two fingers together: ${await level()}`);
+  await pinch(60, 120);
+  assert.ok(Math.abs(await level() - 1) < 0.1, `and apart again: ${await level()}`);
+  await page.tap(".hist-zoom button:nth-child(2)");
+  const fits = await page.evaluate(() => { const s = document.querySelector(".hist-scroll"); return [s.scrollHeight - s.clientHeight, s.scrollWidth - s.clientWidth]; });
+  assert.ok(Math.max(...fits) <= 2 || await level() <= 0.16, `the whole tree is in sight: ${fits}`);
+  assert.equal(await page.textContent(".hist-zoom button:nth-child(2)"), "100 %");
+  await page.tap(".hist-zoom button:nth-child(2)");
+  assert.equal(await level(), 1);
+  // The wheel of a desktop, with Ctrl. The point under the pointer stays.
+  const under = () => page.evaluate(([px, py]) => { const r = document.querySelector(".hist-tree").getBoundingClientRect(); return (py - r.top) / r.height; }, [x, y]);
+  await page.evaluate(() => { const s = document.querySelector(".hist-scroll"); s.scrollTop = (s.scrollHeight - s.clientHeight) / 2; });
+  const before = await under();
+  await page.evaluate(([px, py]) => document.querySelector(".hist-scroll").dispatchEvent(new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, clientX: px, clientY: py, bubbles: true, cancelable: true })), [x, y]);
+  assert.ok(await level() > 1.2);
+  assert.ok(Math.abs(await under() - before) < 0.01, `${before}, then ${await under()}`);
 });
 
 test("the chat says what the agent does, and the tab counts what is not read", { timeout: 240_000 }, async (t) => {

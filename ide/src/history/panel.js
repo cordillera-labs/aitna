@@ -17,6 +17,7 @@
 import { changesBetween, sayName, shortText, showValue } from "./changes.js";
 import { el, timeText } from "./dom.js";
 import { ideasOf, isCheckpoint, layoutTree, neighbour, rowText, whoText, withAgents } from "./tree.js";
+import { createZoom } from "./zoom.js";
 
 const SIZES = {
   large: { width: 150, checkpoint: 113 + 55, small: 52, row: 26 },
@@ -31,6 +32,7 @@ export { titleOf };
 export function createHistoryPanel(container, { history, pictures, host }) {
   let shown = null;                 // the handle that the tree shows
   let selected = null;              // the version of the strip at the bottom
+  let folded = false;               // the strip is one line, and the tree has the room
   let steps = false;                // show every small edit
   let small = null;                 // null: the number of cards decides
   let archived = false;
@@ -73,10 +75,13 @@ export function createHistoryPanel(container, { history, pictures, host }) {
   scroller.append(empty, tree);
   const strip = el("section", "hist-strip");
   strip.setAttribute("aria-label", "the selected version");
+  const zoom = createZoom({ scroller, tree, changed: () => { hideHover(); picturesSoon(); } });
+  const field = el("div", "hist-field");
+  field.append(scroller, zoom.bar);
   const hover = el("div", "hist-hover");
   hover.hidden = true;
   container.classList.add("hist");
-  container.append(head, notice, scroller, strip);
+  container.append(head, notice, field, strip);
   document.body.append(hover);
 
   const versions = () => shown?.versions ?? new Map();
@@ -402,7 +407,8 @@ export function createHistoryPanel(container, { history, pictures, host }) {
   let places = new Map();
   const isNear = ({ id }) => {
     const { x, y, w, h } = places.get(id);
-    const { scrollLeft: left, scrollTop: top, clientWidth: wide, clientHeight: high } = scroller;
+    const [left, top, wide, high] = [scroller.scrollLeft, scroller.scrollTop, scroller.clientWidth, scroller.clientHeight]
+      .map((px) => px / zoom.level());
     return x + w > left - wide && x < left + 2 * wide && y + h > top - high && y < top + 2 * high;
   };
   const wantedIds = () => {
@@ -426,7 +432,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     if (!v) return;
     const { current } = handle;
     const parent = parentOf(v);
-    const key = JSON.stringify([v.id, titleOf(v), v.star, v.archived, v.unfinished, isCheckpoint(v), v.request, metaText(v), looking, current, blocked, pickFor, agentOf(v)?.now]);
+    const key = JSON.stringify([v.id, titleOf(v), v.star, v.archived, v.unfinished, isCheckpoint(v), v.request, metaText(v), looking, current, blocked, pickFor, folded, agentOf(v)?.now]);
     if (strip.dataset.key === key || strip.querySelector(".hist-name-input")) return;
     strip.dataset.key = key;
     strip.replaceChildren();
@@ -437,7 +443,18 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     }
     const top = el("div", "hist-title");
     top.append(el("strong", "hist-name", titleOf(v)), el("span", "hist-meta", metaText(v)));
+    const fold = button("hist-fold", "", folded ? "Show the details of this version" : "Hide the details, and show more of the tree", () => {});
+    fold.setAttribute("aria-expanded", String(!folded));
+    fold.setAttribute("aria-label", "details");
+    top.append(fold);
+    top.onclick = (event) => {                    // the whole line, and not only its small mark
+      if (event.target.closest("input")) return;
+      folded = !folded;
+      paintNow();
+      if (event.target === fold) strip.querySelector(".hist-fold")?.focus({ preventScroll: true });
+    };
     strip.append(top);
+    if (folded) return;
     if (v.request && v.request !== v.name) {
       const said = el("blockquote", "hist-request", v.request);
       said.title = "The request to the agent";
@@ -551,6 +568,8 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     Object.assign(tree.style, { width: `${w}px`, height: `${h}px` });
     if (n) paintLines(place, w, h);
     places = place;
+    zoom.bar.hidden = !n;
+    zoom.paint();
     const tab = cards.get(cardOf(selected)?.id) || cards.values().next().value;
     if (tab) tab.tabIndex = 0;
     if (handle) paintStrip(state);
@@ -568,11 +587,11 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     } else paint();
   });
   let scrollTimer = null;
-  scroller.addEventListener("scroll", () => {
-    hideHover();
+  function picturesSoon() {
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(() => { if (shown && versions().size) pictures.show(shown, wantedIds()); }, 250);
-  }, { passive: true });
+  }
+  scroller.addEventListener("scroll", () => { hideHover(); picturesSoon(); }, { passive: true });
   setInterval(() => { if (!document.hidden && container.offsetParent !== null) paint(); }, 60_000);   // the times
 
   return {

@@ -9785,6 +9785,27 @@ attached to it (semantics section 5, "A face carries a layout"). `layout_carry_p
 **Proposed fix.** The same warning for each part that reads an attached part in its own geometry, with the repair: `attach` the new part too,
 or build it from the `let` that both share. To read the part at its seat instead would change what a name means, so it needs a decision.
 
+## AF-533 — `W-REL-OPAQUE` calls `bounds(s)` a user function, and the seat on it loses its host
+
+**Kind:** a wrong word in a message, and a gap · found with the check of the release notes (2027-01-02)
+
+The cheatsheet tells an author to seat a part on `bounds(rod)`. The attach then gets `W-REL-OPAQUE`:
+
+```aitna
+fit = shape {
+  part rod = prism(6, 0.1, 1)
+  let top = planar(normal: (0, 0, 1)) on bounds(rod)
+  part cap = cube((0.3, 0.3, 0.02))
+  attach cap to: (top @ center) by: (planar(normal: (0, 0, -1)) on cap)
+}
+```
+
+`bounds` is a built-in head, and the message says "an opaque user function". `aitna measure` shows no host for `cap`, so the cap does not
+ride with a rod that a joint moves. The place itself is right.
+
+**Proposed fix.** `bounds(s)` of one part carries the membership of that part, so the cap rides with it. For a group of parts that
+different joints move there is no one host, and the message names `bounds`.
+
 ## AF-501 — a cut leaves a face that lies back on the next one, with no message
 
 **Kind:** two faces at one place with opposite normals, which can flicker or look dark · both kernels · found with random solids (2026-12-31)
