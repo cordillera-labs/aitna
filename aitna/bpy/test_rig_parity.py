@@ -55,6 +55,8 @@ FIXTURES = [
     # a member that rides a joint INSIDE another instance (opsem section 5, "A port
     # carries"): its joint parent can come later in the joint list
     ("port_carry_probe.aitna", "port_carry_probe"),
+    # a layout on a face of a seated part, and on one that a joint moves ("A face carries a layout")
+    ("layout_carry_probe.aitna", "layout_carry_probe"),
     ("mechanism_chain.aitna", "mechanism_chain"),
 ]
 

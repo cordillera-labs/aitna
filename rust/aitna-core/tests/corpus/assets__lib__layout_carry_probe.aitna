@@ -1,0 +1,34 @@
+# Neutral rig fixture (aitna's own test asset, not a library mechanism).
+# A FACE CARRIES A LAYOUT (opsem section 5): a layout on a face of a part goes where the seat
+# of that part goes. One layout for each kind of host. The turned seat shows the axes.
+stud = shape {
+  param tilt: angle in 0..1 = 0.5
+  part pin = cyl(0.008, 0.04) |> move((0, 0, 0.02))
+  part flag = box((0, -0.002, 0.04), (0.03, 0.002, 0.05))
+  joint swing = hinge flag to:axis(segment((0, -0.01, 0.045), (0, 0.01, 0.045))) -> a = -tilt
+}
+
+bracket = shape {
+  part foot = box((-0.05, -0.05, 0), (0.05, 0.05, 0.02))
+  part blade = box((-0.02, -0.02, 0.02), (0.02, 0.3, 0.05))
+  anchor sole = (planar(normal: (0, 0, -1)) on foot) @ center
+  anchor deck = planar(normal: (0, 0, 1)) on blade
+}
+
+layout_carry_probe = shape {
+  param turn: angle in 0..1.5 = 0.4
+  part hub = cube(0.4)
+  part panel = cube((0.5, 0.04, 0.3))
+  attach panel to:((planar(normal: (1, 0, 0)) on hub) @ (30%, 60%)) by:(planar(normal: (-1, 0, 0)) on panel) roll:0.3
+  surface front = planar(normal: (0, 1, 0)) on panel
+  part cells = grid(rows: 2, cols: 3, gap: (0.12, 0.1)) on front of { box((-0.04, -0.03, 0), (0.04, 0.03, 0.006)) }
+  part dots = linear(count: 2, gap: 0.03) on (planar(normal: (0, 1, 0)) on cells) of { box((-0.005, -0.005, 0), (0.005, 0.005, 0.004)) }  # a layout on a layout
+  part studs = grid(rows: 1, cols: 2, gap: (0.2, 0.1)) on (planar(normal: (0, -1, 0)) on panel) of { stud() }  # copies with a rig
+  part lifted = linear(count: 2, gap: 0.2) on (planar(normal: (0, 0, 1)) on panel) of { cube(0.02) } |> move((0, 0, 0.03))  # a pipe turns with the host
+  part arm = bracket()
+  attach arm to:((planar(normal: (0, 0, 1)) on hub) @ (80%, 50%)) by:arm.sole
+  part beads = grid(rows: 1, cols: 3, spread: (20%..80%, 50%..50%)) on (arm.deck) of { cube(0.012) }  # on a port of an instance
+  part lid = box((-0.15, 0, 0), (0.15, 0.3, 0.02))
+  joint open = hinge lid to:frame(origin: (0, -0.2, 0.3), normal: (-1, 0, 0), up: (0, 0, 1)) -> a = turn  # a joint seats its part too
+  part ribs = linear(count: 3, gap: 0.08) on (planar(normal: (0, 0, 1)) on lid) of { box((-0.01, -0.1, 0), (0.01, 0.1, 0.01)) }
+}

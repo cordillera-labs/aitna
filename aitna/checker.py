@@ -4816,7 +4816,7 @@ class Checker:
         """I-CARRY — a part depends on a joint's moving target but sits outside the
         resolved membership chain, so the rig will not carry it."""
         rel = relation_resolution.analyze_shape_relations(sd)
-        attach_parent = rel.attach_parent
+        attach_parent = relation_resolution.seat_host_map(sd)   # a layout on a face rides its host
         js = [(s, s.of.id) for s in sd.body
               if isinstance(s, A.JointStmt) and s.name in rel.surviving_joint_names
               and isinstance(s.of, A.Name)]

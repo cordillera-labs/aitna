@@ -4896,6 +4896,15 @@ turret = shape {
   joint yaw = hinge base to:ax -> angle: angle in 0..tau rest: 0
 }
 """)
+NO_IMPROVE["I-CARRY not fired for a layout on a face of the moving part"] = ("I-CARRY", """
+wheel = shape {
+  param turn: angle in 0..tau = 0
+  part rim = cyl(0.5, 0.1)
+  surface top = planar(normal: (0, 0, 1)) on rim
+  part studs = radial(count: 4, radius: 0.3) on top of { box((-0.02, -0.02, 0), (0.02, 0.02, 0.05)) }
+  joint turning = spin rim to:axis(segment((0, 0, 0), (0, 0, 1))) -> a = turn
+}
+""")
 NO_IMPROVE["I-CARRY not fired for a dead overridden joint"] = ("I-CARRY", """
 turret = shape {
   part turntable = cyl(0.3, 0.08)
