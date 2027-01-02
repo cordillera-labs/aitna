@@ -140,7 +140,8 @@ fn aged_paint(k: Scalar, paint: Vec, edges: Texture, runs: Texture, soot: Textur
   let streaks: Texture = smoothstep(runs + 0.6 * groups, by_state(k, 1, 0.89, 0.86, 0.83), by_state(k, 2, 1.02, 0.99, 0.97))
   let stained: Texture = mix(faded(k, paint), grime, mask: by_state(k, 0, 0.36, 0.55, 0.60) * streaks)
   let bleed: Texture = mix(stained, 0.35 * faded(k, paint) + 0.65 * bared(k), mask: by_state(k, 0, 0.30, 0.70, 0.65) * smoothstep(damage, limit - 0.08, limit))
-  let chipped: Texture = mix(bleed, bared(k), mask: min(k, 1) * smoothstep(damage, limit, limit + 0.012))
+  # 0.999 and not 1: a real build removes a factor of exactly 1 from a pattern, and the slider link then refuses the condition
+  let chipped: Texture = mix(bleed, bared(k), mask: 0.999 * min(k, 1) * smoothstep(damage, limit, limit + 0.012))
   result mix(chipped, (0.020, 0.019, 0.018), mask: by_state(k, 0, 0.72, 0.78, 0.82) * soot)
 }
 
@@ -276,6 +277,19 @@ fn full_cut(x: Scalar, le_y: Scalar, te_y: Scalar): Surface = {
   result stand(polygon([(le_y, -0.10 * t), (le_y, 0.10 * t), (le_y - 0.20 * w, 0.5 * t), (yh + 0.34 * w, 0.5 * t), (yh, 0.32 * t), (te_y, 0.05 * t), (te_y, -0.05 * t), (yh, -0.32 * t), (yh + 0.34 * w, -0.5 * t), (le_y - 0.20 * w, -0.5 * t)]), x)
 }
 
+# the span stations of a wing panel, from its first to its last: `tip` is 0 for the inner panel and 1 for the tip
+fn first_station(tip: Scalar): Scalar = mixn(0.24, fold_x + fold_gap, tip)
+fn last_station(tip: Scalar): Scalar = mixn(fold_x - fold_gap, 5.5, tip)
+# the aged paint of a wing panel, in the space of the panel. The ship gives it to both wings by one `finish`, so they share one picture
+fn wing_wear(k: Scalar, paint: Vec, tip: Scalar, seed: Scalar): Texture = {
+  let x0: Scalar = first_station(tip)
+  let x1: Scalar = last_station(tip)
+  let seams: Texture = smoothstep(pattern(wave, pitch: (x1 - x0) / mixn(5, 4, tip), frame: frame(origin: (x0 - 0.25 * (x1 - x0) / 5, 0, 0), normal: (1, 0, 0))), 0.86, 0.995)
+  let runs: Texture = pattern(noise, pitch: 0.20, stretch: 12, frame: frame(origin: (0, 0, 0), normal: (0, 1, 0)))
+  let no_soot: Texture = pattern(wave, pitch: 90, frame: frame(origin: (0, 0, 22), normal: (0, 0, 1)))
+  result aged_paint(k, paint, seams, runs, no_soot, seed)
+}
+
 wing_panel = shape {
   param character: ratio in 0..1 = 0.5
   param livery: index in <0, 1, 2, 3, 4> = 0
@@ -290,8 +304,8 @@ wing_panel = shape {
   param port: index in <0, 1> = 0
   let c: Scalar = character
   # span stations: the inner panel, then the tip panel
-  let x0: Scalar = mixn(0.24, fold_x + fold_gap, tip)
-  let x1: Scalar = mixn(fold_x - fold_gap, 5.5, tip)
+  let x0: Scalar = first_station(tip)
+  let x1: Scalar = last_station(tip)
   let gap_w: Scalar = 0.022
   fn span_at(f: Scalar): Scalar = mixn(x0, x1, f)
   # six stations share the plating between five fields on each side. The tip panel has a narrow field for the line
@@ -358,24 +372,20 @@ wing_panel = shape {
   let paint_base: Material = material(base_colour: faded(condition, base_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_block: Material = material(base_colour: faded(condition, block_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_line: Material = material(base_colour: faded(condition, line_of(livery)), metallic: 0.05, roughness: 0.48)
-  let seams: Texture = smoothstep(pattern(wave, pitch: (x1 - x0) / mixn(5, 4, tip), frame: frame(origin: (x0 - 0.25 * (x1 - x0) / 5, 0, 0), normal: (1, 0, 0))), 0.86, 0.995)
-  let runs: Texture = pattern(noise, pitch: 0.20, stretch: 12, frame: frame(origin: (0, 0, 0), normal: (0, 1, 0)))
-  let no_soot: Texture = pattern(wave, pitch: 90, frame: frame(origin: (0, 0, 22), normal: (0, 0, 1)))
-  finish coat_aged with: material(base_colour: aged_paint(condition, base_of(livery), seams, runs, no_soot, seed), roughness: 0.68)
-  finish coat_block_aged with: material(base_colour: aged_paint(condition, block_of(livery), seams, runs, no_soot, seed), roughness: 0.68)
   finish spar with: core_dark
   # above, as the pilot sees it: the number on the inner panel, one digit on each field, and the badge on the tip.
   # Below, the side that faces out when the wings stand: the badge on the inner panel, and the number on the tip
   let field_colour: Vec = mixn(1, 0, tip) * base_of(livery) + tip * block_of(livery)
   let mark_colour: Vec = faded(condition, mixn(1, 0, tip) * mark_on_base(livery) + tip * mark_on_block(livery))
-  let marked_paint: Texture = aged_paint(condition, field_colour, seams, runs, no_soot, seed)
+  let marked_paint: Texture = wing_wear(condition, field_colour, tip, seed)
   surface upper_face = planar(normal: (0, 0, 1)) on marked
   surface under_face = planar(normal: (0, 0, -1)) on marked_under
   # the edges of these panels lie against the plating, so only the outer face takes the paint
   finish [marked, marked_under] with: core_dark
   finish faces(marked, normal: (0, 0, 1)) with: material(base_colour: marked_paint, roughness: 0.48 + 0.20 * aged)
-  finish under_face with: material(base_colour: mixn(mixn(0.72, 0.90, tip), 1, aged) * marked_paint, roughness: 0.68)
-  let mark_paint: Material = material(base_colour: mark_colour, roughness: 0.55 + 0.15 * aged)
+  # 0.999 and not 1, for the reason that `aged_paint` gives
+  finish under_face with: material(base_colour: mixn(mixn(0.72, 0.90, tip), 0.999, aged) * marked_paint, roughness: 0.68)
+  let mark_paint: Material = material(base_colour: mark_colour, roughness: 0.55 + 0.13 * aged)
   let tens: Scalar = floor(number / 10)
   let units: Scalar = mod(number, 10)
   # the port wing is the mirror image of this one, so its number is written the other way round here
@@ -1062,20 +1072,28 @@ strike_craft = shape {
   let slant: Scalar = sqrt(1 + rake * rake)
   fn at_line(y: Scalar): Texture = near((0, y, 0), (0, 1 / slant, rake / slant), style_wear_line)
   let worn_shoulder: Texture = (at_line(style_first_line) + at_line(style_first_line + style_step)) + (at_line(style_first_line + 2 * style_step) + at_line(style_shoulder_block.x)) + at_line(2.62)
-  let worn_ends: Texture = (at_line(style_head_block.x + bow.y) + at_line(8.62 + bow.y) + at_line(style_nose + bow.y)) + (at_line(-7.02) + at_line(style_drive_block.x) + at_line(-5.0))
+  let worn_head: Texture = at_line(style_head_block.x + bow.y) + at_line(8.62 + bow.y) + at_line(style_nose + bow.y)
+  let worn_drive: Texture = at_line(-7.02) + at_line(style_drive_block.x) + at_line(-5.0)
+  let worn_water: Texture = 0.9 * near((0, 0, water), (0, 0, 1), style_wear_water)
   let wake: Texture = near((0, 0.35, 0), (0, 1, 0), 1.0) * near((0, 0, -0.12), (0, 0, 1), 0.46)
-  let seams: Texture = clamp((worn_shoulder + worn_ends) + (0.9 * near((0, 0, water), (0, 0, 1), style_wear_water) + 0.8 * wake), 0, 1)
+  let seams: Texture = clamp((worn_shoulder + (worn_head + worn_drive)) + (worn_water + 0.8 * wake), 0, 1)
   let runs: Texture = pattern(noise, pitch: 0.20, stretch: 12, frame: frame(origin: (0, 0, 0), normal: (0, 0.10, 1)))
   let soot: Texture = smoothstep(pattern(wave, pitch: 48, frame: frame(origin: (0, -6.3, 0), normal: (0, -1, 0))) + 0.10 * pattern(noise, pitch: 0.35), 0.545, 0.64)
   finish coat_aged with: material(base_colour: aged_paint(condition, base_of(livery), seams, runs, soot, seed), roughness: 0.68)
   finish coat_block_aged with: material(base_colour: aged_paint(condition, block_of(livery), seams, runs, soot, seed), roughness: 0.68)
-  let aged_base: Texture = aged_paint(condition, base_of(livery), seams, runs, soot, seed)
-  let aged_block: Texture = aged_paint(condition, block_of(livery), seams, runs, soot, seed)
-  finish number_panel with: material(base_colour: aged_base, metallic: 0.05 * fresh, roughness: 0.48 + 0.20 * aged)
-  finish [badge_panel, head_panel] with: material(base_colour: aged_block, metallic: 0.05 * fresh, roughness: 0.48 + 0.20 * aged)
+  finish wings.inboard.coat_aged with: material(base_colour: wing_wear(condition, base_of(livery), 0, seed), roughness: 0.68)
+  finish wings.inboard.coat_block_aged with: material(base_colour: wing_wear(condition, block_of(livery), 0, seed), roughness: 0.68)
+  finish wings.outboard.coat_aged with: material(base_colour: wing_wear(condition, base_of(livery), 1, seed), roughness: 0.68)
+  finish wings.outboard.coat_block_aged with: material(base_colour: wing_wear(condition, block_of(livery), 1, seed), roughness: 0.68)
+  # the ground of a mark is small, so it reads the edges near it alone. A file holds this recipe once for each face with a mark
+  let drive_seams: Texture = clamp(worn_drive + worn_water, 0, 1)
+  let head_seams: Texture = clamp(worn_head + worn_water, 0, 1)
+  finish number_panel with: material(base_colour: aged_paint(condition, base_of(livery), drive_seams, runs, soot, seed), metallic: 0.05 * fresh, roughness: 0.48 + 0.20 * aged)
+  finish badge_panel with: material(base_colour: aged_paint(condition, block_of(livery), drive_seams, runs, soot, seed), metallic: 0.05 * fresh, roughness: 0.48 + 0.20 * aged)
+  finish head_panel with: material(base_colour: aged_paint(condition, block_of(livery), head_seams, runs, soot, seed), metallic: 0.05 * fresh, roughness: 0.48 + 0.20 * aged)
   # THE MARKS on the hull. Each reads from the left to the right on both sides, and the badge looks ahead
-  let on_base: Material = material(base_colour: faded(condition, mark_on_base(livery)), roughness: 0.55 + 0.15 * aged)
-  let on_block: Material = material(base_colour: faded(condition, mark_on_block(livery)), roughness: 0.55 + 0.15 * aged)
+  let on_base: Material = material(base_colour: faded(condition, mark_on_base(livery)), roughness: 0.55 + 0.13 * aged)
+  let on_block: Material = material(base_colour: faded(condition, mark_on_block(livery)), roughness: 0.55 + 0.13 * aged)
   surface drive_right = planar(normal: (1, 0, 0)) on number_panel
   surface drive_left = planar(normal: (-1, 0, 0)) on number_panel
   surface block_right = planar(normal: (1, 0, 0)) on badge_panel
