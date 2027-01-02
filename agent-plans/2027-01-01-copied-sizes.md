@@ -1,6 +1,6 @@
 # A lint for a size that is typed again instead of computed
 
-Status: **direction from the user 2027-01-01. The rule and the name are PROPOSED, not built.**
+Status: **direction from the user 2027-01-01. The names are PROPOSED. Trial of 2027-01-02: rule 2 is DROPPED, `I-HAND-PLACED` has a proof and is next.**
 
 ## The fault it finds
 
@@ -66,10 +66,29 @@ instance or a copy of a `map` with a computed place.
   that has a proof, so it gets a code of its own (proposed `I-HAND-PLACED`), and the same pair gives no `I-LOOSE` row.
 - `I-MOUNT`: two joints share sizes and do not ride each other. It reads names and no literals.
 
+## The trial of 2027-01-02
+
+Both counts read the parsed program, over the 455 programs of the repository.
+
+**Rule 2, equal literals: dropped.** 53 hits join a literal of a shape and a literal of an `attach`, an `anchor`, an `@` or a joint, in 29 programs. Of 22
+that were read by hand, about 8 are true. The others are two numbers that are equal by accident: a wheel of radius 0.22 and a hip at y = 0.22.
+For a literal in a `move` there are 162 hits, and most of the sample is false. The rule of step 1 was "go on only if most are true".
+Nearly all true hits have one form: a coordinate of a joint axis is the edge of the part that the joint holds. Rule 1 finds these from
+the box, with no comparison of text.
+
+**`I-HAND-PLACED`: the proof is strong.** 450 programs, without the five largest. `I-LOOSE` names 689 pairs. In 89 of them a part has a `move` of literals
+only. In 24 of these, in 21 programs, a side of the box of one part lies on a side of the box of the other (1e-5). All 24 are true contacts that
+hold only at these sizes. Two rules follow from the reading:
+
+- **Name the guest and not the host.** In 5 of the 24 the part with the typed `move` is the base plate, which its author lifts to stand on z = 0. The
+  line must name the other part, and only if its place is typed too.
+- **The box is not enough for a round or a slanted part.** The side of a box can lie in a plane that the part does not touch there. The contact of the two
+  meshes must lie in that plane too.
+
 ## Steps
 
-1. Rule 2 in the checker with a count over the corpus. Read 30 hits by hand. Go on only if most are true.
-2. Rule 1 in the review, where the boxes are.
-3. `I-HAND-PLACED` in the review, on top of the contacts of `I-LOOSE`. Count first, as for rule 2.
+1. DONE: rule 2 counted, and dropped.
+2. `I-HAND-PLACED` in the review of both kernels, on top of the contacts of `I-LOOSE`. Counted.
+3. Rule 1 in the review, where the boxes are: a typed coordinate of a joint axis or an `anchor` that is a side of the part it holds.
 4. Repair the hits in the showcase models, with no visible change, and list the rest as known.
 5. Docs: `errors/advice.md`, and the pattern "attach by a place on the drawing" in the cheatsheet, which does not show it today.
