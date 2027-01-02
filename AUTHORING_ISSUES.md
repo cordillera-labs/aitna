@@ -4163,7 +4163,8 @@ author cannot give it a short name that takes the solid as an argument.
 **Kind:** two spellings of one seat, with different motion · found with AF-130
 (2026-12-28) · BOTH checkers give the advisory; the motion itself was not measured
 
-**STATUS — OPEN, untriaged.** AF-2 is the general form.
+**STATUS — FIXED with AF-531 (2027-01-02).** The studs ride the wheel, and they did before: the
+advisory was false. Both checkers now read the host of a layout (`seat_host_map`).
 
 ```
 d = shape {
@@ -9751,6 +9752,38 @@ graph of the bindings read it as the part `s`. With `{ q -> 1 - 0.5 * q }` the p
 **Fix.** The graph of `check_binding_cycles` reads `refgraph.free_names` (`tree.rs::free_names`), which leaves out a name
 that a closure, a `fn` or a block binds itself. A block binds its locals in order, so `let b = b` in a block still reads
 the `b` outside.
+
+## AF-531 — a layout on a face of an attached part stayed where the part was drawn
+
+**Kind:** silent wrong geometry, in both kernels · found by the proof of `I-HAND-PLACED` (2027-01-02)
+
+**STATUS — FIXED (2027-01-02).**
+
+```aitna
+t = shape {
+  part bus = cube(0.4)
+  part panel = cube((0.7, 0.04, 0.36))
+  attach panel to:((planar(normal: (1, 0, 0)) on bus) @ center) by:(planar(normal: (-1, 0, 0)) on panel)
+  part cells = grid(rows: 1, cols: 1, gap: (0.08, 0.08)) on (planar(normal: (0, 1, 0)) on panel) of { cube((0.06, 0.06, 0.01)) }
+}
+```
+
+The panel goes to x = 0.2 … 0.9, and the cell stayed at x = 0, inside the bus. A port of an attached instance did the same. The
+cheatsheet says that a selector charts the part where its seat put it. That was true for `attach … to:`, which runs after the seats, and
+false for a layout, because the parts are built before the seats. No program of the corpus had the form.
+
+**Fix.** A layout on a face of one host part is a passenger of that part: it takes the seat of the host in the same fold that carries a part
+attached to it (semantics section 5, "A face carries a layout"). `layout_carry_probe` holds each kind of host.
+
+## AF-532 — another expression that reads an attached part reads it as drawn
+
+**Kind:** silent, and the two readings are both possible · found with AF-531 (2027-01-02)
+
+**STATUS — OPEN.** `part cap = panel ∩ cube(0.3)`, `cube(0.1) |> move((planar(normal: (0, 1, 0)) on panel) @ center)` and `bounds(panel)` read
+`panel` before its `attach` moves it. For a `map` and a `mirror` the checker gives `W-REL-STAMP`. For these forms it gives nothing.
+
+**Proposed fix.** The same warning for each part that reads an attached part in its own geometry, with the repair: `attach` the new part too,
+or build it from the `let` that both share. To read the part at its seat instead would change what a name means, so it needs a decision.
 
 ## AF-501 — a cut leaves a face that lies back on the next one, with no message
 

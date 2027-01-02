@@ -7823,3 +7823,18 @@ A part that touches nothing and that nothing holds gives one of three codes.
   On the corpus the gaps have no empty band, so no limit separates a clearance from a fault. For that reason the
   row of `W-FLOAT` names the nearest part and the distance too.
 - Two neighbours at the same distance (1e-4 of it) give the first one in the program, so the two kernels agree.
+
+## A place typed by hand gets the lines that bind it (derived 2027-01-02)
+
+`I-HAND-PLACED` is information of the animation tier. A part meets another one only because the literals of its `move` fit the two
+sizes of today. The row takes the place of the `I-LOOSE` of that pair.
+
+- **The proof is a program.** The review writes the `attach` line, compiles the new program, and compares the part vertex by vertex
+  (`review/placed.rs`). It speaks only if nothing moved (1e-5 of the part). So the advice is a line to paste and not a guess.
+- **Equal numbers in the text are no proof.** A count over the corpus gave 53 pairs of equal literals in a shape and a placement, and
+  most were equal by accident. The geometry gave 15 rows in 450 programs, and each is a true contact.
+- **Silent for a `move` with a name in it.** The name can be a size that both parts share, and then the contact is computed.
+- **The guest is the part that stands on the other one.** A plate that its author lifts to z = 0 is the host. A part between two others
+  gets one seat, on the lower one.
+- **Both parts need a flat face in the plane.** A cylinder that lies on a plate meets it in a line, and no face seats it.
+- **Only the Rust kernel has it.** The reference gives the `I-LOOSE` of the same pair, and the differential compares the two as one fact.

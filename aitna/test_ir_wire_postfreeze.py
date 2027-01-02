@@ -849,6 +849,12 @@ ASSETS = [
         "aitna/assets/lib/port_carry_probe.aitna",
         "rust/aitna-core/tests/corpus/assets__lib__port_carry_probe.aitna",
     ),
+    # `layout_carry_probe`: A FACE CARRIES A LAYOUT (opsem section 5) — a layout on a face
+    # of a seated part takes the seat of that part. One layout for each kind of host.
+    (
+        "aitna/assets/lib/layout_carry_probe.aitna",
+        "rust/aitna-core/tests/corpus/assets__lib__layout_carry_probe.aitna",
+    ),
     # `bare_seat_probe`: THE ONE SEATING LAW (DECISIONS.md, 2026-08-01) — a BARE
     # `joint … to:<Frame>` seats its subject exactly as `attach … to:<Frame>`
     # does, and the four carve-outs that do not. Pins, in one wire:

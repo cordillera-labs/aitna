@@ -1038,6 +1038,8 @@ def port_advisories(env: dict) -> list:
     for a in env.get("advisories", []) + env.get("silenced", []):
         if a["code"] == "W-OVERLAP" and env.get("overlap_pairs") is not None:
             a = dict(a, pairs=[p for p in env["overlap_pairs"] if set(p[:2]) == set(a["parts"])])
+        if a["code"] == "I-HAND-PLACED":      # an `I-LOOSE` with a repair: only the port writes one
+            a = dict(a, code="I-LOOSE")
         out.append(a)
     return out
 

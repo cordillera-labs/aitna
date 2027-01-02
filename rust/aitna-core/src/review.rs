@@ -26,6 +26,7 @@
 //! | `W-SEAT` | standard | `realize.py::seat_advisories` |
 //! | `I-CARRY` | standard | `realize.py::carry_advisories` |
 //! | `I-LOOSE` | animation | `render.py::relation_advisories` (its `intensive` half) |
+//! | `I-HAND-PLACED` | animation | an `I-LOOSE` with a repair; the reference gives the `I-LOOSE` (`review/placed.rs`) |
 //! | `I-SEAM` | animation | `realize.py::seam_advisories` |
 //! | `I-HIDDEN` | animation | `realize.py::hidden_advisories` |
 //! | `W-OVERLAP` | animation | `render.py::overlap_pairs` + `_overlap_depth` |
@@ -96,6 +97,7 @@ pub use shapes::Shapes;
 use solids::{Measure, Solid};
 mod bend;
 mod lean;
+mod placed;
 mod sheet;
 mod slice;
 
@@ -2160,6 +2162,7 @@ fn loose_advisories(
     touch: &HashMap<String, HashSet<String>>,
     artic: &HashSet<String>,
     comp: &HashMap<String, usize>,
+    placed: &dyn Fn(&str, &str) -> Option<placed::Seat>,
 ) -> Vec<Advisory> {
     if parts.len() < 2 {
         return Vec::new();
@@ -2187,9 +2190,26 @@ fn loose_advisories(
             groups.entry(family).or_default().insert(key);
         }
     }
+    if groups.len() > LOOSE_ROWS {
+        return loose_by_host(groups.into_values().flatten().collect());
+    }
+    // one part has one seat
+    let mut seats: BTreeMap<[String; 2], placed::Seat> = BTreeMap::new();
+    for pair in groups.values().filter(|pairs| pairs.len() == 1).flatten() {
+        let Some(seat) = placed(&pair[0], &pair[1]) else { continue };
+        match seats.iter().find(|(_, s)| s.guest == seat.guest).map(|(k, s)| (k.clone(), s.rank)) {
+            Some((_, rank)) if rank <= seat.rank => continue,
+            Some((old, _)) => drop(seats.remove(&old)),
+            None => {}
+        }
+        seats.insert(pair.clone(), seat);
+    }
     let row = |(family, pairs): ([String; 2], BTreeSet<[String; 2]>)| {
         let first = pairs.first().expect("a group has a pair").clone();
         let [p, q] = &first;
+        if let Some(seat) = seats.remove(&first) {
+            return Advisory { code: "I-HAND-PLACED".into(), msg: seat.msg, parts: first.to_vec() };
+        }
         let rest: BTreeSet<&String> = pairs.iter().flatten().filter(|n| *n != p && *n != q).collect();
         let more = match pairs.len() {
             1 => String::new(),
@@ -2204,9 +2224,6 @@ fn loose_advisories(
             parts: [p, q].into_iter().chain(rest).cloned().collect(),
         }
     };
-    if groups.len() > LOOSE_ROWS {
-        return loose_by_host(groups.into_values().flatten().collect());
-    }
     groups.into_iter().map(row).collect()
 }
 
@@ -3336,7 +3353,10 @@ pub fn review_with(
     };
     if tier >= Tier::Animation {
         tell(&out, &advisories, &["I-HIDDEN", "I-LOOSE", "I-SEAM", "W-OVERLAP"]);
-        advisories.extend(loose_advisories(&parts, &touch, &artic, &comp));
+        let ground = ground_top(&parts).unwrap_or(f64::NEG_INFINITY);
+        let body = |name: &str| parts.iter().position(|(n, _)| n == name).map(|i| (parts[i].0.as_str(), &parts[i].1, boxes[i], &*chords[i]));
+        let placed = |a: &str, b: &str| placed::advice(body(a)?, body(b)?, ground, ir, motion?);
+        advisories.extend(loose_advisories(&parts, &touch, &artic, &comp, &placed));
         advisories.extend(hidden_advisories(ir, &parts, &solids, &boxes, &buried));
         // `I-SEAM`'s relation set is the ATTACH edges only, not the widened
         // `related` above — `render.py::geo_review` builds it from
@@ -4947,6 +4967,47 @@ t = shape {
         r.advisories.into_iter().filter(|a| a.code == code).map(|a| a.parts).collect()
     }
 
+    /// The lines of the row are a program that builds the part at the same place.
+    #[test]
+    fn a_part_that_typed_numbers_put_on_another_gets_its_attach() {
+        let row = |parts: &str| {
+            let src = format!("t = shape {{\n  part base = cube((0.4, 0.4, 0.1))\n{parts}\n}}\n");
+            let r = coverage::tests::run(&src, Tier::Animation, true);
+            r.advisories.into_iter().map(|a| (a.code, a.msg)).collect::<Vec<_>>()
+        };
+        for (post, lines) in [
+            ("cube((0.1, 0.1, 0.5)) |> move((0, 0, 0.3))", "@ center) by:(planar(normal: (0, 0, -1)) on post)"),
+            ("cube((0.1, 0.1, 0.5)) |> move((0.1, -0.05, 0.5 / 2 + 0.05))", "@ (75%, 37.5%))"),
+            (
+                "cube((0.1, 0.1, 0.05)) |> move((0, 0, -0.075))\n  part low = cube(0.1) |> move((3, 0, -1))",
+                "planar(normal: (0, 0, -1)) on base",
+            ),
+            ("cube((0.1, 0.1, 0.1)) |> move((0.25, 0, 0))", "planar(normal: (1, 0, 0)) on base"),
+        ] {
+            let got = row(&format!("  part post = {post}"));
+            assert!(got.iter().any(|(c, m)| c == "I-HAND-PLACED" && m.contains(lines)), "{post}: {got:?}");
+            assert!(!got.iter().any(|(c, _)| c == "I-LOOSE"), "one fact gives one row: {got:?}");
+        }
+        // a name can be a size of both parts, and a place with no short number is no better than the `move`
+        for parts in [
+            "  let top = 0.05\n  part post = cube((0.1, 0.1, 0.5)) |> move((0, 0, top + 0.25))",
+            "  part post = cube((0.1, 0.1, 0.5)) |> move((0.01234567, 0, 0.3))",
+            "  part post = cyl(0.05, 1) |> rotx(90°) |> move((0, 0, 0.1))",
+            // the cap reads the place of the post before an `attach`, so the `attach` would leave it behind
+            "  part post = cube((0.1, 0.1, 0.5)) |> move((0, 0, 0.3))\n  part cap = post ∩ cube((1, 0.05, 2))",
+        ] {
+            let got = row(parts);
+            assert!(got.iter().any(|(c, _)| c == "I-LOOSE") && !got.iter().any(|(c, _)| c == "I-HAND-PLACED"), "{got:?}");
+        }
+        // a part between two others has one seat: it stands on the lower one
+        let got = row("  part post = cube((0.1, 0.1, 0.5)) |> move((0, 0, 0.3))\n  part lid = cube((0.4, 0.4, 0.1)) |> move((0, 0, 0.6 + 0))");
+        let seats: Vec<_> = got.iter().filter(|(c, _)| c == "I-HAND-PLACED").map(|(_, m)| &m[..24]).collect();
+        assert_eq!(seats, ["'post' stands on 'base' o", "'lid' stands on 'post' on"].map(|s| &s[..24]), "{got:?}");
+        // the plate has the numbers, and the post is the guest: no advice for the plate
+        let src = "t = shape {\n  part post = cube((0.1, 0.1, 0.5))\n  part base = cube((0.4, 0.4, 0.1)) |> move((0, 0, -0.3))\n}\n";
+        assert_eq!((rows_of(src, "I-LOOSE").len(), rows_of(src, "I-HAND-PLACED").len()), (1, 0));
+    }
+
     /// The parts that touch nothing, near a neighbour or not.
     fn free_of(src: &str) -> Vec<Vec<String>> {
         ["W-FLOAT", "I-GAP"].iter().flat_map(|code| rows_of(src, code)).collect()
@@ -5072,7 +5133,8 @@ t = shape {{
             let rows: String = (0..n)
                 .map(|i| format!("  part s{i} = cube(0.1) |> move(({:?}, 0, 0.05))\n", i as f64 * 0.2 - 12.0))
                 .collect();
-            rows_of(&format!("t = shape {{\n  part grass = cube((30, 1, 0.1)) |> move((0, 0, -0.05))\n{rows}}}"), "I-LOOSE")
+            let src = format!("t = shape {{\n  let top = -0.05\n  part grass = cube((30, 1, 0.1)) |> move((0, 0, top))\n{rows}}}");
+            [rows_of(&src, "I-LOOSE"), rows_of(&src, "I-HAND-PLACED")].concat()
         };
         assert_eq!(stones(LOOSE_ROWS).len(), LOOSE_ROWS);
         let one = stones(LOOSE_ROWS + 1);
@@ -5247,7 +5309,7 @@ t = shape {{
             ),
         ];
         let touch = contact_of(&parts).touch;
-        let out = loose_advisories(&parts, &touch, &HashSet::new(), &HashMap::new());
+        let out = loose_advisories(&parts, &touch, &HashSet::new(), &HashMap::new(), &|_, _| None);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].code, "I-LOOSE");
         assert_eq!(out[0].parts, vec!["a".to_string(), "b".to_string()]);
@@ -5258,7 +5320,7 @@ t = shape {{
         let at = |n: &str, x: f64| (n.to_string(), moved(bm_box([0.0; 3], [1.0, 1.0, 1.0]), [x, 0.0, 0.0]));
         let parts = vec![at("row__0__a", 0.0), at("row__0__b", 1.0), at("row__1__a", 5.0), at("row__1__b", 6.0)];
         let touch = contact_of(&parts).touch;
-        let out = loose_advisories(&parts, &touch, &HashSet::new(), &HashMap::new());
+        let out = loose_advisories(&parts, &touch, &HashSet::new(), &HashMap::new(), &|_, _| None);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].parts, ["row__0__a", "row__0__b", "row__1__a", "row__1__b"]);
         assert!(out[0].msg.contains("(2 pairs of the copies of 'row__a' and 'row__b', and this is the first)"));
@@ -5270,7 +5332,7 @@ t = shape {{
         let named: HashSet<String> = (0..=LOOSE_ROWS).map(|i| format!("s{i}")).collect();
         parts.extend(named.iter().map(|n| (n.clone(), bm_box([0.0; 3], [1.0; 3]))));
         let touch = HashMap::from([("grass".to_string(), named)]);
-        let out = loose_advisories(&parts, &touch, &HashSet::new(), &HashMap::new());
+        let out = loose_advisories(&parts, &touch, &HashSet::new(), &HashMap::new(), &|_, _| None);
         assert_eq!(out.len(), 1);
         assert_eq!((out[0].parts[0].as_str(), out[0].parts.len()), ("grass", LOOSE_ROWS + 2));
     }
@@ -5287,10 +5349,10 @@ t = shape {{
         let touch = contact_of(&parts).touch;
         let comp: HashMap<String, usize> =
             [("a".to_string(), 0), ("b".to_string(), 0)].into_iter().collect();
-        assert!(loose_advisories(&parts, &touch, &HashSet::new(), &comp).is_empty());
+        assert!(loose_advisories(&parts, &touch, &HashSet::new(), &comp, &|_, _| None).is_empty());
         // An articulated part on either side is exempt too.
         let artic: HashSet<String> = ["b".to_string()].into_iter().collect();
-        assert!(loose_advisories(&parts, &touch, &artic, &HashMap::new()).is_empty());
+        assert!(loose_advisories(&parts, &touch, &artic, &HashMap::new(), &|_, _| None).is_empty());
     }
 
     /// Two named boxes with the geometry `I-SEAM` reads.
@@ -5443,7 +5505,7 @@ t = shape {{
         let touch = contact_of(&parts).touch;
         assert!(touch["base__body"].contains("middle__body"));
         assert!(touch["middle__body"].contains("roof__body"));
-        let out = loose_advisories(&parts, &touch, &HashSet::new(), &comp);
+        let out = loose_advisories(&parts, &touch, &HashSet::new(), &comp, &|_, _| None);
         let pairs: Vec<Vec<String>> = out.iter().map(|a| a.parts.clone()).collect();
         assert_eq!(
             pairs,
