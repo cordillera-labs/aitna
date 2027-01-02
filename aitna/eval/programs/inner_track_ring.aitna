@@ -18,20 +18,20 @@ inner_track_ring = shape {
   # ── guide pad template ──────────────────────────────────────────────────
   # A small rectangular nub, base at z=0 so `attach` seats it flush on the wall.
   # Local +Z will be oriented outward from the mounting surface by `attach`/`place`.
-  let guide_pad: Solid = cube((0.06, 0.04, 0.015)) |> bevel(0.004)
+  let guide_pad: Solid = cube((0.04, 0.06, 0.015)) |> bevel(0.004)
   # ── mount surface — the inward-facing wall of the torus ─────────────────
   # `tubular on <solid swept tube>` charts the tube skin:
-  #   u = position along the rail (0..1, periodic — wraps all the way around the ring)
-  #   v = position around the tube cross-section (0..1, periodic)
+  #   u = position around the tube cross-section (0..1, periodic)
+  #   v = position along the rail (0..1, periodic — wraps all the way around the ring)
   #
-  # v = 0 (the seam) is the INNER equator, the side that faces the centre of the ring.
-  # v = 0.5 is the OUTER equator.
+  # u = 0 (the seam) is the INNER equator, the side that faces the centre of the ring.
+  # u = 0.5 is the OUTER equator.
   let tube_wall: Surface = tubular on torus_body
   # ── pad placement ───────────────────────────────────────────────────────
-  # `linear(count: N)` with no pitch fills the whole of u. u is periodic on a closed
-  # rail, so the row goes evenly all the way around. `at:(0.5, 0)` puts the row on the
+  # `grid(rows: N, cols: 1)` with no pitch fills the whole of v. v is periodic on a closed
+  # rail, so the row goes evenly all the way around. `at:(0, 0.5)` puts the row on the
   # inner equator.
-  part guide_pads = linear(count: pad_count, at: (0.5, 0)) on tube_wall of { guide_pad }
+  part guide_pads = grid(rows: pad_count, cols: 1, at: (0, 0.5)) on tube_wall of { guide_pad }
   # ── materials ────────────────────────────────────────────────────────────
   let ring_metal: Material = material(base_colour: (0.25, 0.27, 0.31), metallic: 0.9, roughness: 0.35)
   let pad_accent: Material = material(base_colour: (0.85, 0.55, 0.1), metallic: 0.4, roughness: 0.5)

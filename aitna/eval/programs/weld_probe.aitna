@@ -44,10 +44,10 @@ weld_probe = shape {
   # explicit 0 and a missing key are the same 0.0
   part filleted = weld(a, b, fillet: 0.05) |> move((0, 6, 0))
   part fillet_zero = weld(a, b, fillet: 0) |> move((0, 7.2, 0))
-  # `fuse` is the same builtin in the EVALUATOR (`_call_fuse = _call_weld`), so
-  # it emits a `Weld` node. (The CHECKER disagrees — checker.py:5340 types
-  # `fuse` as a planar Surface, which is why this part draws an ungated
-  # I-DOUBLE-SIDED nudge. The wire follows the evaluator.)
+  # `fuse` is the same word as `weld` in the evaluator (`_call_fuse =
+  # _call_weld`), so it emits a `Weld` node. The checkers have one rule for
+  # the two words, so a `fuse` of solids is a solid and has no advisory on a
+  # second side (AF-508).
   part fused = fuse(a, c) |> move((0, 8.4, 0))
   # the PIPE form: the subject is the bundle, flattened the same way
   part piped = group([a, c]) |> weld(fillet: 0.02) |> move((0, 9.6, 0))

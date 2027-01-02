@@ -1243,6 +1243,28 @@ impl<'a> Env<'a> {
         self.defs.get(name).copied()
     }
 
+    /// The text of the shape that a cut or a bevel starts from, in the words of the author
+    /// (`_before`).
+    fn shape_before(&mut self, e: &Expr, no: crate::extent::No) -> Option<String> {
+        use crate::extent::No;
+        let (node, _) = self.follow(e);
+        let from = match &node.kind {
+            ExprKind::Bin(op, a, _) if no == No::Cut && matches!(op.as_str(), "∖" | "difference") => a,
+            ExprKind::Pipe(a, _) if no == No::Bevel => a,
+            ExprKind::Call { head, pos, .. } => {
+                let ExprKind::Name(head) = &head.kind else { return None };
+                let ours = match no {
+                    No::Cut => head == "difference",
+                    No::Bevel => matches!(head.as_str(), "bevel" | "round"),
+                    _ => false,
+                };
+                return crate::ast::text_of(pos.first().filter(|_| ours)?);
+            }
+            _ => return None,
+        };
+        crate::ast::text_of(from)
+    }
+
     /// The expression that `e` stands for, through each `let` (and each `anchor`,
     /// `surface` and `part`) name, and the scope to evaluate its pieces in
     /// ([`Env::in_scope`]). A parameter or a binder has no expression, so the walk
@@ -2287,13 +2309,7 @@ impl<'a> Env<'a> {
                         }
                     }
                     // the exact centroid of exact bounds (ruling Q15)
-                    let c = match crate::geom::geo_centroid_x(g) {
-                        Some(c) => crate::exactnum::nums3(&c),
-                        None => {
-                            let c = crate::geom::geo_centroid(g);
-                            [Num::from(c[0]), Num::from(c[1]), Num::from(c[2])]
-                        }
-                    };
+                    let c = crate::extent::centre(g);
                     return make_frame_num(&c, &[Num::int(0), Num::int(0), Num::int(1)], None);
                 }
                 return Err(
@@ -2916,10 +2932,21 @@ impl<'a> Env<'a> {
             } else {
                 relief::curv_radius(ch, (cavg_u + ox) / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
             };
-            // an edge of the section of a tube is no curvature: `off_chord` below measures it
+            // an edge of the section of a tube is no curvature: `off_chord` below measures it. And next
+            // to an edge a flat side is no large curve
             let round = sticker.as_ref().map_or(0.0, |st| st.round());
-            if let Some(r) = radius.map(|r| r.max(round)) {
+            let edge = sticker.as_ref().is_some_and(|st| {
+                let pts: Vec<_> = fps2d.iter().flat_map(|f| f.loops.iter().flatten()).copied().collect();
+                st.is_tube() && st.off_chord(&pts, 0.25 * span2d) > 1e-6 * span2d
+            });
+            let most = sticker.as_ref().filter(|_| edge).map_or(f64::INFINITY, |st| st.most_round());
+            let radius = radius.or(edge.then_some(0.0));
+            if let Some(r) = radius.map(|r| r.max(round).min(most)) {
                 sag = r * (1.0 - sticker.as_ref().map_or_else(relief::facet_cos, |st| relief::sticker_facet_cos(st)));
+                if let Some(l) = sticker.as_ref().and_then(|st| st.size()) {
+                    // a side that hardly bends: no facet is longer than the body
+                    sag = sag.min(l * l / (8.0 * r));
+                }
                 let per_turn = if sticker.is_some() { 48.0 } else { 96.0 };
                 let step = r * (std::f64::consts::TAU / per_turn);
                 let raw = (span2d / 8.0 / step).max(1e-9).log2().ceil() as i64;
@@ -2943,7 +2970,7 @@ impl<'a> Env<'a> {
             }
             if off > (2.0 * sag).max(0.9 * shallow) {
                 return Err(format!(
-                    "E-CAP: a relief lies over a sharp edge of this tube, and it is not deep enough to go \
+                    "E-CAP: a relief lies over a sharp edge of this body, and it is not deep enough to go \
                      round it. Make it at least {:.2} mm deep, or move it off the edge (§3.9)",
                     1000.0 * off / 0.9
                 ));
@@ -2970,7 +2997,7 @@ impl<'a> Env<'a> {
                 let x = edge(k as f64);
                 cuts.push([(x, y0), (x, y1)]);
             }
-            if sticker.is_some() {
+            if let Some(st) = &sticker {
                 // a face with two curvatures, or with one that is not along `ŷ`: triangles
                 let (x0, x1) = (x0 - 0.01 * span2d, x1 + 0.01 * span2d);
                 let (ylo, yhi) = ends(|p| p.1);
@@ -2986,11 +3013,18 @@ impl<'a> Env<'a> {
                         cuts.push([a, b]);
                     }
                 }
-                let known = std::cell::RefCell::new(std::collections::HashMap::new());
-                let node = move |i: f64, j: f64, z: f64| -> [f64; 3] {
-                    let key = (i as i64, j as i64, z.to_bits());
-                    *known.borrow_mut().entry(key).or_insert_with(|| lift(edge(i), edge(j), z))
-                };
+                let cell = |v: f64| (v / strip - relief::STRIP_PHASE).floor() as i64;
+                let (xs, ys) = (ends(|p| p.0), ends(|p| p.1));
+                let node = relief::ReliefNodes::new(
+                    (*st).clone(),
+                    Box::new(edge),
+                    [-1.0, 1.0].map(|s| {
+                        let far = |f: &Fp2d| if f.dz * s > 0.0 { f.dz * s } else { sink };
+                        fps2d.iter().map(far).fold(0.0, f64::max)
+                    }),
+                    [cell(xs.0), cell(xs.1), cell(ys.0), cell(ys.1)],
+                );
+                let node = move |i: f64, j: f64, z: f64| node.at(i as i64, j as i64, z);
                 Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
                     let (fx, fy) = (x / strip - relief::STRIP_PHASE, y / strip - relief::STRIP_PHASE);
                     let (i, j) = (fx.floor(), fy.floor());
@@ -3354,6 +3388,10 @@ impl<'a> Env<'a> {
                 if let Some(e) = named.iter().find(|(k, _)| k == "axis").map(|(_, e)| e) {
                     let v = self.eval(e)?.v3()?;
                     params.insert("axis".into(), vec_json(v));
+                }
+                if let Some(e) = named.iter().find(|(k, _)| k == "direction").map(|(_, e)| e) {
+                    let v = self.eval(e)?.v3()?;
+                    params.insert("direction".into(), vec_json(v));
                 }
                 // `facing:` is an enum word read literally from the AST.
                 if let Some(Expr {
@@ -3920,7 +3958,7 @@ impl<'a> Env<'a> {
             }
             total += geo.copies();
             vocab::check_nested_copies("chain", total)?;
-            let (lo, hi) = crate::geom::geo_aabb(&geo).map_or((0.0, 0.0), |(a, b)| (a[2], b[2]));
+            let (lo, hi) = crate::extent::place_box(&geo).map_or((0.0, 0.0), |(a, b)| (a[2], b[2]));
             let m = Mat4::translate([0.0, 0.0, top - lo]);
             crate::instance_records::set_placement(crate::instance_records::frame_axes(&m));
             items.push(apply_mat_place(Val::Geo(Box::new(geo)), m, true).geo()?);
@@ -4468,7 +4506,7 @@ impl<'a> Env<'a> {
             )));
         };
         let host_geo = self.eval(host)?.geo()?;
-        let Some((bmin, bmax)) = crate::geom::geo_aabb(&host_geo) else {
+        let Some((bmin, bmax)) = crate::extent::place_box(&host_geo) else {
             return Ok(Value::Null);
         };
         let n_out = if intersect { [-n[0], -n[1], -n[2]] } else { n };
@@ -4616,7 +4654,7 @@ impl<'a> Env<'a> {
     /// The pivot point p a rotation's `about:` names, or None (no `about:`) —
     /// `_about_pivot` (evaluator.py). `origin` → (0,0,0); `center`/`centre` →
     /// the subject's OWN centroid at application time (the SAME AABB-centre
-    /// `subj @ center` measures, `geom::geo_centroid`); anything else evaluates
+    /// `subj @ center` measures, `extent::centre`); anything else evaluates
     /// as a point expression (`v3`, so a Frame yields its origin). Ratified
     /// DECISIONS.md 2026-08-15.
     fn about_pivot(
@@ -4633,10 +4671,7 @@ impl<'a> Env<'a> {
                 "origin" => return Ok(Some(f3([0.0, 0.0, 0.0]))),
                 "center" | "centre" => {
                     return match subj {
-                        Val::Geo(g) => Ok(Some(match crate::geom::geo_centroid_x(g) {
-                            Some(c) => crate::exactnum::nums3(&c),
-                            None => f3(crate::geom::geo_centroid(g)),
-                        })),
+                        Val::Geo(g) => Ok(Some(crate::extent::centre(g))),
                         _ => Err("`about: center` measures the piped subject's own \
                                   centroid — this subject carries no geometry to \
                                   measure; give an explicit point instead"
@@ -5383,10 +5418,10 @@ impl<'a> Env<'a> {
                 check_loft_args(pos.len(), None, named)?;
                 let a = self.eval(&pos[0])?.geo()?;
                 let b = self.eval(&pos[1])?.geo()?;
-                Ok(Val::Geo(Box::new(Geo::Loft {
-                    a: Some(Box::new(a)),
-                    b: Some(Box::new(b)),
-                })))
+                let secs = [a, b];
+                refuse_flat_loft(&secs)?;
+                let [a, b] = secs.map(|s| Some(Box::new(s)));
+                Ok(Val::Geo(Box::new(Geo::Loft { a, b })))
             }
             "hull" => self.eval_hull(&pos.iter().collect::<Vec<_>>(), named),
             // `extrude(profile, height)` (`_call_extrude`, evaluator.py:2091) — the
@@ -5419,6 +5454,36 @@ impl<'a> Env<'a> {
                     None => (None, [0.0, 0.0, 1.0]),
                 };
                 Ok(Val::Geo(Box::new(Geo::Section { solid: Some(Box::new(solid)), point, normal })))
+            }
+            // `bounds(s)` (`_call_bounds`): the exact box of a shape, or an error
+            "bounds" => {
+                let e = arg(pos, 0, "bounds")?;
+                let g = self.eval(e)?.geo()?;
+                let what = crate::ast::text_of(e).unwrap_or_else(|| "…".into());
+                let (lo, hi) = match crate::extent::bounds(&g) {
+                    Ok(Some(b)) => b,
+                    Ok(None) => return Ok(Val::Geo(Box::new(g))), // the box of nothing is nothing
+                    Err((axis, sign, no)) => {
+                        let before = self.shape_before(e, no);
+                        return Err(crate::extent::refusal(&what, axis, sign, no, before.as_deref()));
+                    }
+                };
+                let size = (0..3).fold(0.0f64, |m, k| m.max(hi[k] - lo[k]));
+                if let Some(k) = (0..3).find(|k| hi[*k] - lo[*k] <= 1e-9 * size) {
+                    return Err(crate::extent::flat(&what, k));
+                }
+                // an exact value of the same place, where there is one
+                let x = crate::geom::geo_aabb_x(&g);
+                let side = |v: [f64; 3], x: Option<[Exact; 3]>| {
+                    (0..3)
+                        .map(|k| match &x {
+                            Some(x) if (x[k].lower() - v[k]).abs() <= 1e-12 * size => Num::exact(x[k].clone()),
+                            _ => Num::from(v[k]),
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let (xlo, xhi) = x.map_or((None, None), |(a, b)| (Some(a), Some(b)));
+                prim("box", vec![("min", P::V(side(lo, xlo))), ("max", P::V(side(hi, xhi)))])
             }
             // `faces(solid, normal:)` (`_call_faces`). The `from` clause, which can also
             // name the face of a cut, is `faces_from`.
@@ -6261,6 +6326,7 @@ impl<'a> Env<'a> {
         for e in items {
             sections.push(self.eval(e)?.geo()?);
         }
+        refuse_flat_loft(&sections)?;
         if sections.len() == 2 {
             let b = sections.pop().map(Box::new);
             let a = sections.pop().map(Box::new);
@@ -6553,7 +6619,7 @@ fn strut_geo(p: [f64; 3], q: [f64; 3], t: f64, shape: &str) -> Geo {
 type FaceRect = (usize, f64, f64, (usize, usize), [f64; 3], [f64; 3]);
 
 fn face_rect(geo: &Geo, normal: [f64; 3]) -> Option<FaceRect> {
-    let (lo, hi) = crate::geom::geo_aabb(geo)?;
+    let (lo, hi) = crate::extent::place_box(geo)?;
     let mut axis = 0usize;
     for i in 1..3 {
         if normal[i].abs() > normal[axis].abs() {
@@ -7043,6 +7109,19 @@ fn num_or_vec(op: &str, a: &Val, b: &Val, f: fn(&Num, &Num) -> Num) -> Result<Va
 /// `evaluator.py::_refuse_callable_head`.
 pub(crate) fn refuse_callable_head<T>(kind: &str, name: &str) -> Result<T, String> {
     Err(format!("E-SHADOW-HEAD: {}", crate::sem::shadow_head_msg(kind, name)))
+}
+
+/// A loft of filled sections is a solid, so they must not all lie in one plane
+/// (`evaluator.py::_refuse_flat_loft`). A section whose points only the mesh knows is not read.
+fn refuse_flat_loft(secs: &[Geo]) -> Result<(), String> {
+    if !crate::loft::capped(secs) || secs.iter().any(crate::loft::is_empty) {
+        return Ok(());
+    }
+    let points: Option<Vec<Vec<[f64; 3]>>> = secs.iter().map(crate::hull_points::flat_points).collect();
+    match points {
+        Some(p) if crate::hull::span(&p.concat()).0 < 3 => Err(format!("E-ARG: {}", crate::signatures::FLAT_LOFT)),
+        _ => Ok(()),
+    }
 }
 
 /// The runtime twin of the checker's E-ARG for `loft`

@@ -256,7 +256,7 @@
     "tile_base": {
       "slots": [
         {
-          "area": 2.2933569,
+          "area": 2.29175915,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -276,7 +276,7 @@
           }
         }
       ],
-      "total_area": 2.2933569
+      "total_area": 2.29175915
     }
   },
   "shape": "conveyor_curved"

@@ -1,0 +1,27 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 24,
+  "ok": true,
+  "parts": [
+    "bar",
+    "bend",
+    "body",
+    "case",
+    "drum",
+    "hex",
+    "knob",
+    "peg",
+    "pin",
+    "rivets",
+    "six",
+    "soft",
+    "studs",
+    "vase",
+    "wedge"
+  ],
+  "pieces": 10,
+  "rel": "aitna/eval/programs/tubular_probe.aitna",
+  "shape": "tubular_probe",
+  "tier": "mechanism"
+}

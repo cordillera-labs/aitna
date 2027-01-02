@@ -17,6 +17,8 @@
 //! resolution → (raised, cut) proto-meshes. Gated by `overlap_relief_probe`
 //! (RESEARCH.md §3.9 endpoint-exact welds / 1e-7 off-line note is load-bearing).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 pub use crate::arrange::{region_meshes, Fp2d, Loops, ProtoFace, P2};
@@ -25,6 +27,7 @@ use crate::outline2::Region;
 use std::sync::Arc;
 use crate::chart::{surface_chart, Chart, Sticker};
 use crate::geo::Geo;
+use crate::shade::{dot, sub};
 use crate::vecnorm::hypot2;
 use serde_json::{json, Value};
 
@@ -984,6 +987,132 @@ pub fn no_mark_here(ch: &Chart) -> String {
 /// Chart the host surface value of a mark (`_chart.surface_chart(env, mark.host)`).
 pub fn chart_host(host: &Geo) -> Chart {
     surface_chart(host)
+}
+
+/// A value at each corner that was read.
+type AtCorner<T> = RefCell<HashMap<(i64, i64), T>>;
+
+/// The corners of the cells of a relief on a sticker: the twin of `_relief_nodes`.
+///
+/// Next to an edge of a body, normals square to its two sides would cross below the surface. So there
+/// a corner takes the mean of the normals about it, as long as needed to stay on its own side of the
+/// next one: the floor then goes round the edge in a mitre. The mean is divided by its part square to
+/// the surface, so each flat side has a flat floor at the depth of the mark. If no width is enough, the
+/// one with the longest step stays.
+pub(crate) struct ReliefNodes<'a> {
+    sticker: Sticker,
+    edge: Box<dyn Fn(f64) -> f64 + 'a>,
+    wide: i64,
+    /// The point and the normal of the surface at a corner.
+    face: AtCorner<([f64; 3], [f64; 3])>,
+    /// The mean normal from a corner to the next one in `i`.
+    between: AtCorner<[f64; 3]>,
+    /// The normal that the relief takes at a corner.
+    normal: AtCorner<[f64; 3]>,
+}
+
+impl<'a> ReliefNodes<'a> {
+    /// `h` is how far the relief goes below the surface and above it, and `cells` the first and the last cell in `i`
+    /// and then in `j`.
+    pub(crate) fn new(
+        sticker: Sticker,
+        edge: Box<dyn Fn(f64) -> f64 + 'a>,
+        h: [f64; 2],
+        cells: [i64; 4],
+    ) -> ReliefNodes<'a> {
+        let mut nodes =
+            ReliefNodes { sticker, edge, wide: 0, face: RefCell::default(), between: RefCell::default(), normal: RefCell::default() };
+        let mut step = if nodes.sticker.is_tube() { nodes.advance(h, cells) } else { 1.0 };
+        let (mut wide, mut best) = (0, 0);
+        while step < 0.1 && wide < 32 {
+            wide = (2 * wide).max(1);
+            nodes.widen(wide);
+            if wide > 1 && nodes.round_the_body(cells) {
+                break;
+            }
+            let more = nodes.advance(h, cells);
+            if more > step {
+                (step, best) = (more, wide);
+            }
+        }
+        nodes.widen(best);
+        nodes
+    }
+
+    fn widen(&mut self, wide: i64) {
+        if wide != self.wide {
+            self.wide = wide;
+            self.normal.borrow_mut().clear();
+        }
+    }
+
+    fn face(&self, i: i64, j: i64) -> ([f64; 3], [f64; 3]) {
+        *self.face.borrow_mut().entry((i, j)).or_insert_with(|| {
+            let (o, n, _, _) = self.sticker.sample((self.edge)(i as f64), (self.edge)(j as f64));
+            (o, n)
+        })
+    }
+
+    /// The mean normal between the corners `i` and `i + 1`.
+    fn mean(&self, i: i64, j: i64) -> [f64; 3] {
+        *self.between.borrow_mut().entry((i, j)).or_insert_with(|| {
+            let (a, b) = (self.face(i, j).1, self.face(i + 1, j).1);
+            let (mut lo, mut hi) = (0.0, 1.0);
+            if dot(a, b) < 0.99 {
+                // where between them is the edge?
+                for _ in 0..30 {
+                    let t = 0.5 * (lo + hi);
+                    let n = self.sticker.sample((self.edge)(i as f64 + t), (self.edge)(j as f64)).1;
+                    (lo, hi) = if dot(n, a) >= dot(n, b) { (t, hi) } else { (lo, t) };
+                }
+            }
+            let t = 0.5 * (lo + hi);
+            std::array::from_fn(|z| a[z] * t + b[z] * (1.0 - t))
+        })
+    }
+
+    fn normal(&self, i: i64, j: i64) -> [f64; 3] {
+        *self.normal.borrow_mut().entry((i, j)).or_insert_with(|| {
+            let n = self.face(i, j).1;
+            if self.wide == 0 {
+                return n;
+            }
+            let near: Vec<_> = (-self.wide..self.wide).map(|q| self.mean(i + q, j)).collect();
+            let m: [f64; 3] = std::array::from_fn(|z| crate::vecnorm::sum(near.iter().map(|p| p[z])));
+            let size = dot(m, n).max(0.2 * (2 * self.wide) as f64);
+            m.map(|v| v / size)
+        })
+    }
+
+    /// Is a mean taken so far round the body that it no longer points out of the surface?
+    fn round_the_body(&self, [i0, i1, j0, j1]: [i64; 4]) -> bool {
+        (j0..=j1 + 1).any(|j| (i0..=i1 + 1).any(|i| dot(self.normal(i, j), self.face(i, j).1) < 0.999))
+    }
+
+    /// The smallest step from a corner of the floor or of the top to the next one, as a part of the step
+    /// on the surface. Each is measured along the surface at the one corner and at the other. It is
+    /// negative where the two corners pass each other.
+    fn advance(&self, h: [f64; 2], [i0, i1, j0, j1]: [i64; 4]) -> f64 {
+        let mut least = 1.0_f64;
+        for (j, i) in (j0..=j1 + 1).flat_map(|j| (i0..=i1).map(move |i| (j, i))) {
+            for to in [j, j + 1] {
+                let d = sub(self.face(i + 1, to).0, self.face(i, j).0);
+                let dn = sub(self.normal(i + 1, to), self.normal(i, j));
+                for n in [self.face(i, j).1, self.face(i + 1, to).1] {
+                    let part = dot(d, n);
+                    let along: [f64; 3] = std::array::from_fn(|z| d[z] - n[z] * part);
+                    let turn = dot(along, dn) / dot(along, d).max(1e-6 * dot(d, d));
+                    least = least.min(1.0 - h[0] * turn).min(1.0 + h[1] * turn);
+                }
+            }
+        }
+        least
+    }
+
+    pub(crate) fn at(&self, i: i64, j: i64, z: f64) -> [f64; 3] {
+        let (o, n) = (self.face(i, j).0, self.normal(i, j));
+        [o[0] + n[0] * z, o[1] + n[1] * z, o[2] + n[2] * z]
+    }
 }
 
 #[cfg(test)]

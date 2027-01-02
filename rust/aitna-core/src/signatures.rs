@@ -877,15 +877,15 @@ pub(crate) fn spacing_error(head: &str, on: bool, given: &[(&str, Spacing)]) -> 
 
 /// `vocab.BENT_GRID`.
 pub(crate) const BENT_GRID: &str = "E-CAP: this ribbon bends in its own plane, so its lines have \
-    different lengths, and the rows of a `grid` cannot all have the step of one `gap:`. Write a row \
-    for each line, `linear(count: 5, gap: 0.2, at: (0.5, 0.25)) on …`, or write fractions, \
+    different lengths, and the columns of a `grid` cannot all have the step of one `gap:`. Write a grid \
+    for each line, `grid(rows: 5, cols: 1, gap: (0, 0.2), at: (0.25, 0.5)) on …`, or write fractions, \
     `spread: (0.1..0.9, 0.2..0.8)` (§3.8)";
 
 /// `vocab.BENT_RING`.
 pub(crate) const BENT_RING: &str = "E-CAP: this ribbon bends in its own plane, so its lines have \
     different lengths, and a circle of one `radius:` is no circle on it. Write the copies in free \
     space, `radial(count: 6, radius: 0.2) of { … }`, and move them, or put a row on the ribbon, \
-    `linear(count: 6, gap: 0.2) on …` (§3.8)";
+    `grid(rows: 6, cols: 1, gap: (0, 0.2)) on …` (§3.8)";
 
 /// `vocab.NO_LINE`.
 pub(crate) const NO_LINE: &str = "E-CAP: the row lies at the centre of the bend of its ribbon, \
@@ -1131,6 +1131,11 @@ pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
 /// The E-ARG text of a ring that is inside out (`vocab.RING_RADII`).
 pub const RING_RADII: &str = "the inner radius of an `annulus` must be smaller than the \
     outer one: write `annulus(inner, outer)`";
+
+/// The E-ARG text of a loft with no volume (`vocab.FLAT_LOFT`).
+pub const FLAT_LOFT: &str = "every section of this `loft` lies in one plane, so the solid has \
+    no volume. Move or turn a section out of that plane: \
+    `loft(quad(1, 1), disc(0.3) |> move((0, 0, 0.5)))`";
 
 /// The texts of the errors of `inside:` (`vocab.py`).
 pub(crate) const INSIDE_TWICE: &str = "the material of an `inside:` has an `inside:` of its own. \

@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "bar",
+    "cup",
+    "cut_tower",
+    "tower"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/tubular_marks.aitna",
+  "shape": "tubular_marks",
+  "tier": "animation"
+}

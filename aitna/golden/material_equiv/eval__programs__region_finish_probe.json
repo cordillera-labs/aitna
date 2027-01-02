@@ -6,8 +6,8 @@
     "pipe": {
       "slots": [
         {
-          "area": 0.389360823,
-          "area_fraction": 0.537558092,
+          "area": 0.090219701,
+          "area_fraction": 0.124558835,
           "name": "aitna_clay",
           "pbr": {
             "alpha": 1.0,
@@ -26,8 +26,8 @@
           }
         },
         {
-          "area": 0.334953124,
-          "area_fraction": 0.462441908,
+          "area": 0.634094245,
+          "area_fraction": 0.875441165,
           "name": "Steel",
           "pbr": {
             "alpha": 1.0,

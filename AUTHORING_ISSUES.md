@@ -5836,10 +5836,10 @@ order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed too, and a
 
 **Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
 
-**STATUS — `mesh` and `field` FIXED (2026-12-29), `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
+**STATUS — FIXED: `mesh` and `field` (2026-12-29), `bounds` (2026-12-31).** `mesh(s)` is `E-UNBUILT`, as
 `superfrustum` is, and a `let mesh = …` stays legal. `field(s)` is retired (`E-NAME`): it added a tag, and
-each solid has what the tag said. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
-cheatsheet recommends it as an anchor.
+each solid has what the tag said. `bounds(g)` had the same defect, and
+both kernels build it now (DECISIONS, \"`bounds(s)` is exact or an error\").
 
 ---
 
@@ -9313,6 +9313,8 @@ ray for each point. The first one is a small change and answers this case. It al
 
 ## AF-499 — `gap:` on a ribbon does not give the distance that is written
 
+*Since 2027-01-01 `u` runs along the profile and `v` along the rail. The coordinates and the rows below have the order of before.*
+
 **Kind:** wrong placement, silent · both kernels, and both checkers · found with the lights of the race track (2026-12-31)
 
 **STATUS — FIXED, both kernels and both checkers (2026-12-31).**
@@ -9385,21 +9387,33 @@ error there. A ring that a param closes (`inner = outer`) is an empty shape, and
 
 **Kind:** a part that floats with no message · both kernels · what is left of AF-463 (2026-12-31)
 
-**STATUS — OPEN.** The bounds of `a ∩ b` are what the bounds of `a` and of `b` share, and the bounds of `a ∖ b` are those of `a`. Where the cut
-removes the farthest point, the face is above the shape. The top of this part is at y = 0.205, and the face is at y = 0.540:
+**STATUS — OPEN for a cut with no proof (2027-01-01).** A face reads the box of `bounds(s)` now, so it is on the shape wherever that box has a
+proof: a post whose top a wider cylinder cuts off has its face at the cut. Without a proof, the bounds of `a ∩ b` are what the bounds of `a`
+and of `b` share, and the bounds of `a ∖ b` are those of `a`. Where the cut removes the farthest point, the face is above the shape. The top of this part is at y = 0.205, and the face is at y = 0.540:
 
 ```aitna
 part p = (sphere(0.4) |> scale((1, 2, 1)) |> rotz(0.5)) ∩ (polygon([(0, 0), (1, 0), (0.4, 1)]) |> extrude(0.7) |> rotx(1))
 part q = disc(0.02) |> move(planar(normal: (0, 1, 0)) on p @ center)
 ```
 
-A turned `prism` or `ngon` has the bounds of its circle, so it is a little too wide. A MARK on such a face is a warning (`W-FINISH-EMPTY`). A
+A MARK on such a face is a warning (`W-FINISH-EMPTY`). A
 mount on it is not.
 
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
 mount with the mesh of the host, and warn when no triangle lies in it.
 
+## AF-506 — a boolean with an empty boolean gave the other shape
+
+**Kind:** silent wrong model, Rust kernel · found by a random law for `bounds` · 2026-12-31
+
+**STATUS — FIXED (2026-12-31).** `(cube(1) ∩ far) ∩ cube(0.5)`, where `far` does not touch the cube, gave `cube(0.5)`. So did
+`(cube(1) ∩ far) ∖ cube(0.5)`. Blender gives nothing for both, as the laws `∅ ∩ x = ∅` and `∅ ∖ x = ∅` say. AF-224 fixed the laws for an
+`∅` that the evaluator can see. An `∅` that a boolean leaves exists only in the mesh, and `realize` returned the operand that had one.
+`empty_boolean_probe` and the EMPTY laws of `generative_mesh_laws` hold it.
+
 ## AF-500 — a copy on a ribbon stands beside it when the profile is not centred on the rail
+
+*Since 2027-01-01 `u` runs along the profile and `v` along the rail. The coordinates and the rows below have the order of before.*
 
 **Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
 
@@ -9437,6 +9451,8 @@ face of a stretched solid, a ribbon, and a cylinder that is stretched along its 
 metric spacing is `E-CAP` there, with the repair. An even scale and a mirror give the same numbers as before, bit for bit. No program of the corpus changes.
 
 ## AF-504 — `radius:` of a ring on a ribbon that bends is no circle
+
+*Since 2027-01-01 `u` runs along the profile and `v` along the rail. The coordinates and the rows below have the order of before.*
 
 **Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
 
@@ -9702,6 +9718,40 @@ over itself". The circle of 0.13 touches each side of the triangle, so the regio
 corners that meet in points. With a hole of 0.12 or 0.14 the part builds.
 
 **Proposed fix.** Cut the region at a point where two outlines touch, or say that the hole touches the outline.
+
+## AF-521 — a `loft` of sections that lie in one plane is a solid with no volume
+
+**Kind:** a silent error · both kernels · found in `instrument_console` (2027-01-01)
+
+**STATUS — FIXED (2027-01-01).** `quad(w, h)` lies flat, and a `move` along y keeps it there. So this cabinet was a flat sheet, and no message said so:
+
+```aitna
+part cabinet = loft(quad(1, 0.9) |> move((0, -0.35, 0)), quad(1, 0.35) |> move((0, 0.35, 0)))
+```
+
+It is `E-ARG` in both checkers where the text shows the heights as constants, and `E-ARG` in the build in each other case. A solid `hull` had the
+same rule. A loft of outlines or of open paths in one plane is a flat sheet, and it stays legal.
+
+## AF-530 — a closure parameter with the name of a part gives a false binding cycle
+
+**Kind:** the checker refuses a correct program · found in a probe of `scale:` (2027-01-01)
+
+**STATUS — FIXED (2027-01-01).**
+
+```aitna
+t = shape {
+  part bar = sweep(quad(0.1), scale: { s -> 1 - 0.5 * s }) along segment((0, 0, 0), (0, 0, 0.5))
+  part s = sphere(0.1) |> align(cap(at: end) on bar @ center)
+}
+```
+
+Both checkers said `E-CONSTR binding cycle through 'bar'`. The `s` of the closure is its own parameter, but the
+graph of the bindings read it as the part `s`. With `{ q -> 1 - 0.5 * q }` the program is valid.
+
+**Fix.** The graph of `check_binding_cycles` reads `refgraph.free_names` (`tree.rs::free_names`), which leaves out a name
+that a closure, a `fn` or a block binds itself. A block binds its locals in order, so `let b = b` in a block still reads
+the `b` outside.
+
 ## AF-501 — a cut leaves a face that lies back on the next one, with no message
 
 **Kind:** two faces at one place with opposite normals, which can flicker or look dark · both kernels · found with random solids (2026-12-31)
@@ -9730,6 +9780,13 @@ no message. Where one tangent is more than 1.5 times the other, the arc is now a
 stays inside the corner.
 
 `W-CUT-WIDE` still says that the cut folds a face, and there the face stays double (11 of the 1,200 solids).
+
+## AF-508 — the checker took `fuse` of two solids for a flat shape
+
+**Kind:** false refusal, both checkers · found by the law BOX of `generative_mesh_laws` · 2027-01-01
+
+**STATUS — FIXED (2027-01-01).** `fuse([sphere(0.5), cube(1)]) ∪ cube(1)` was E-SORT, "mixes a Surface and a Solid". Both kernels build `fuse` as
+`weld`, so the two words have one rule in the checkers now.
 
 ## AF-523 — a sweep gets thinner at a sharp corner of its rail
 

@@ -43,6 +43,7 @@ from . import chart as _chart
 from . import hull as _hull
 from . import loft as _loft
 from . import bent as _bent
+from . import extent as _extent
 from . import arrange as _arrange
 from . import outline2 as _outline2
 from .. import exactnum as XN
@@ -465,9 +466,9 @@ def _nested_instance():
         _INSTANCES[0] -= 1
 
 
-def _one_line(ch, vs):
-    """Do the lines of a ribbon at each of `vs` have the same lengths (`Chart.line_at`)?"""
-    lines = [ch.line_at(v) for v in vs]
+def _one_line(ch, us):
+    """Do the lines of a ribbon at each of `us` have the same lengths (`Chart.line_at`)?"""
+    lines = [ch.line_at(u) for u in us]
     return all((ln is None) == (lines[0] is None) and (ln is None or ln.same(lines[0]))
                for ln in lines[1:])
 
@@ -1036,7 +1037,7 @@ class Env:
 
     def _ev_At(self, n: A.At):
         # derived anchors: `solid @ center`/`@ axis` measure the geometry → a Frame
-        # (pivot/axis that TRACKS build params — see _geo_centroid/_geo_axis).
+        # (pivot/axis that TRACKS build params — see _centre/_geo_axis).
         if isinstance(n.coord, A.Name) and n.coord.id in (
                 "center", "centre", "centroid", "axis"):
             base = self.eval(n.base)
@@ -1068,7 +1069,7 @@ class Env:
                 if ax is not None:
                     return self._make_frame(ax[0], ax[1])
             z, one = self._sx(0), self._sx(1)
-            return self._make_frame(self._geo_centroid_x(base), (z, z, one))
+            return self._make_frame(self._centre(base), (z, z, one))
         base = self.eval(n.base)
         # `<mark> @ (u%,v%)` — anchor a charted mark in its host chart (§3.9); OR
         # `<mark> @ (linear/grid/ring/radial …)` — DISTRIBUTE it across the chart.
@@ -1877,6 +1878,8 @@ class Env:
             params["normal"] = self._v3(self.eval(n.named["normal"]))
         if "axis" in n.named:
             params["axis"] = self._v3(self.eval(n.named["axis"]))
+        if "direction" in n.named:
+            params["direction"] = self._v3(self.eval(n.named["direction"]))
         # `facing:inward|outward` picks the inner-bore vs outer wall of a HOLLOW host — drives
         # both the mount chart (chart.py) and the finish selector (render). Set only when given,
         # so a direct-surface mount's own `facing:` (on the combinator) can act as the fallback.
@@ -2545,26 +2548,23 @@ class Env:
             far = self._reach(geo.profile, (d[0], d[1], 0.0))
             return None if far is None else far + max(d[2] * geo.height, 0.0)
         if isinstance(geo, G.Revolve) and geo.axis == "z":
-            bb = self._geo_aabb(geo.profile, True)
+            bb = self._geo_aabb(geo.profile)
             # a meridian in the plane y = 0, on one side of the axis or on both
             if bb is not None and max(abs(bb[0][1]), abs(bb[1][1])) <= 1e-12:
                 return max(self._reach(geo.profile, (flat, 0.0, d[2])),
                            self._reach(geo.profile, (-flat, 0.0, d[2])))
-        return box(self._geo_aabb(geo, True))
+        return box(self._geo_aabb(geo))
 
-    def _geo_aabb(self, geo, close=False):
-        """With `close`, the bounds that `planar(normal: N) on <solid>` reads its face from: a
-        turned part gives its own extent and not the extent of its turned box, which is larger
-        (AF-463, `geom::face_aabb`). Axis-aligned bounds of a Geo value (None if unmeasurable). Booleans:
-        union = both, diff = the minuend, INTERSECT = the interval intersection
-        (the result lies within BOTH operands — the old union over-approx put
-        `planar` faces on the larger operand's extent: a `sphere ∩ halfspace`
-        dome's base face landed on the cut-away pole, floating anything mated
-        to it off the surface), smin = both (the blend can bulge)."""
+    def _geo_aabb(self, geo):
+        """Bounds of a shape that can be too wide, or None for a shape with no measure. Each place
+        that reads a box calls `_place_box`. A turned part gives its own extent and not the extent
+        of its turned box (AF-463). An intersection has the bounds that both operands share: a
+        `sphere ∩ halfspace` dome has its base face at the cut. The Rust twin is
+        `geom::geo_aabb`."""
         if isinstance(geo, G.Prim):
             return self._prim_aabb(geo)
         if isinstance(geo, G.Xf):
-            if close and _turned(geo.mat.m):
+            if _turned(geo.mat.m):
                 m, lo, hi = geo.mat.m, [], []
                 for k in range(3):
                     row = m[4 * k:4 * k + 3]
@@ -2575,34 +2575,34 @@ class Env:
                     lo.append(m[4 * k + 3] - a)
                     hi.append(m[4 * k + 3] + b)
                 return (tuple(lo), tuple(hi))
-            return self._aabb_xform(geo.mat, self._geo_aabb(geo.child, close))
+            return self._aabb_xform(geo.mat, self._geo_aabb(geo.child))
         if _loft.is_rounded(geo):
             return _loft.region_bounds(geo)
         if isinstance(geo, G.Bevel):
-            return self._geo_aabb(geo.child, close)
+            return self._geo_aabb(geo.child)
         if isinstance(geo, (G.Group, G.Weld, G.Hull)):   # a hull has the bounds of its points
             bb = None
-            for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it, close))
+            for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it))
             return bb
         if isinstance(geo, G.Op):
             if geo.op == "diff":
-                return self._geo_aabb(geo.a, close)
+                return self._geo_aabb(geo.a)
             if geo.op == "intersect":
-                return self._aabb_intersect(self._geo_aabb(geo.a, close),
-                                            self._geo_aabb(geo.b, close))
-            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
+                return self._aabb_intersect(self._geo_aabb(geo.a),
+                                            self._geo_aabb(geo.b))
+            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
         if isinstance(geo, G.Smin):
-            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
+            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
         if isinstance(geo, G.Loft):
             # a loft is skinned BETWEEN its two profiles → bounded by their union.
             # (Without this the loft was unmeasurable → no chart, and `@ center`/
             # `at:(u,v)` on a loft face E-CAP'd; the centroid frame then origin'd.)
-            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
+            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
         if isinstance(geo, G.LoftN):
             # NOT the union of the sections: a smooth surface can bulge past them
             return _loft.bounds(geo.curves, geo.ruled)
         if isinstance(geo, G.Extrude):
-            pb = self._geo_aabb(geo.profile, close)
+            pb = self._geo_aabb(geo.profile)
             if pb is None: return None
             (x0, y0, _), (x1, y1, _) = pb
             h = geo.height
@@ -2610,7 +2610,7 @@ class Env:
         if isinstance(geo, G.Revolve):
             # solid of revolution about Z (the SCREW axis): radial extent = the
             # profile's max distance from Z, Z range = the profile's Z range.
-            pb = self._geo_aabb(geo.profile, close)
+            pb = self._geo_aabb(geo.profile)
             if pb is None: return None
             (x0, y0, z0), (x1, y1, z1) = pb
             r = max(abs(x0), abs(x1), abs(y0), abs(y1))
@@ -2627,12 +2627,12 @@ class Env:
         if isinstance(geo, G.Path):
             return self._pts_aabb(geo.pts) if geo.pts else None
         if isinstance(geo, G.Fill):
-            return self._geo_aabb(geo.child, close)
+            return self._geo_aabb(geo.child)
         if isinstance(geo, G.FrameSet):
             return self._pts_aabb([f.pos for f in geo.frames]) if geo.frames else None
         if isinstance(geo, list):
             bb = None
-            for it in geo: bb = self._aabb_union(bb, self._geo_aabb(it, close))
+            for it in geo: bb = self._aabb_union(bb, self._geo_aabb(it))
             return bb
         return None
 
@@ -2735,22 +2735,34 @@ class Env:
             return ((x0, y0, min(XN.ZERO, h)), (x1, y1, max(XN.ZERO, h)))
         return None
 
-    def _geo_centroid_x(self, geo):
-        """The EXACT centroid of exact bounds (ruling Q15) for the consumers of
-        the first scope (`about: center`, `solid @ center`), else the f64
-        `_geo_centroid`. Every other reader takes `_geo_centroid`."""
-        bb = self._geo_aabb_x(geo)
-        if bb is not None:
-            (x0, y0, z0), (x1, y1, z1) = bb
-            return ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
-        return self._geo_centroid(geo)
+    def _place_box(self, geo):
+        """The box that a PLACE on a shape reads: `@ center`, `about: center`, a face, a layout on
+        a face and the next copy of a `chain`. It is the proven box. A shape with no proof has
+        limits that can be too wide (`_geo_aabb`), because a place has always an answer and
+        `bounds(s)` has not. The Rust twin is `extent::place_box`."""
+        try:
+            box = _extent.bounds(geo)
+        except _extent.No:
+            box = None
+        return box or self._geo_aabb(geo)
+
+    def _centre(self, geo):
+        """The middle of `_place_box`, as exact numbers where the box has them, and the origin for
+        a shape that has no measure."""
+        box = self._place_box(geo)
+        if box is None:
+            return (0.0, 0.0, 0.0)
+        size = max([0.0] + [b - a for a, b in zip(*box)])
+        x = self._geo_aabb_x(geo)
+        if x is not None and all(abs(float(e) - v) <= 1e-12 * size
+                                 for ex, vs in zip(x, box) for e, v in zip(ex, vs)):
+            box = x
+        return tuple((a + b) / 2 for a, b in zip(*box))
 
     def _geo_centroid(self, geo):
-        bb = self._geo_aabb(geo)
-        if bb is None:
-            return (0.0, 0.0, 0.0)
-        (x0, y0, z0), (x1, y1, z1) = bb
-        return ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+        """`_centre` as floats: a chart samples in floats."""
+        box = self._place_box(geo)
+        return (0.0, 0.0, 0.0) if box is None else tuple((a + b) / 2 for a, b in zip(*box))
 
     def _path_at(self, geo, pts, t):
         """(point, unit tangent) at arc-length fraction `t` along a path-like
@@ -3431,7 +3443,7 @@ class Env:
     def _face_rect(self, subj, normal):
         """(axis, sign, plane-coord, (u,v) in-plane axes, lo, hi) of subj's bounding
         face pointing along a cardinal `normal`, from the analytic AABB."""
-        bb = self._geo_aabb(subj)
+        bb = self._place_box(subj)
         if bb is None:
             return None
         lo, hi = list(bb[0]), list(bb[1])
@@ -3629,7 +3641,7 @@ class Env:
         """The pivot point p a rotation's `about:` names, or None (no `about:`).
         `origin` → (0,0,0); `center`/`centre` → the subject's OWN centroid at
         application time (the SAME AABB-centre `subj @ center` measures,
-        `_geo_centroid`); anything else evaluates as a point expression (`_v3`,
+        `_centre`); anything else evaluates as a point expression (`_v3`,
         so a Frame yields its origin). Ratified DECISIONS.md 2026-08-15."""
         ab = call.named.get("about")
         if ab is None:
@@ -3637,13 +3649,13 @@ class Env:
         if isinstance(ab, A.Name) and ab.id == "origin":
             return (0.0, 0.0, 0.0)
         if isinstance(ab, A.Name) and ab.id in ("center", "centre"):
-            # the SAME measurement `subj @ center` makes (`_geo_centroid`, the
+            # the SAME measurement `subj @ center` makes (`_centre`, the
             # AABB centre) — only a geometry value has one to measure.
             if isinstance(subj, (G.FrameSet, G.Frame, tuple, list)):
                 raise EvalError("`about: center` measures the piped subject's own "
                                 "centroid — this subject carries no geometry to "
                                 "measure; give an explicit point instead")
-            return self._geo_centroid_x(subj)
+            return self._centre(subj)
         return self._v3x(self.eval(ab))
 
     def _rot_about(self, subj, call, rmat, pivot=None):
@@ -3944,10 +3956,19 @@ class Env:
         for msg in _vocab.loft_arg_errors(npos, nlist, n.named):
             raise EvalError(f"E-ARG: {msg}")
 
+    def _refuse_flat_loft(self, secs: list):
+        """A loft of filled sections is a solid, so they must not all lie in one plane. A section
+        whose points only the mesh knows is not read."""
+        if _loft.capped(secs) and not any(_loft.is_empty(s) for s in secs):
+            got = [_hull.flat_points(s) for s in secs]
+            if None not in got and _hull.span([p for pts in got for p in pts])[0] < 3:
+                raise EvalError(f"E-ARG: {_vocab.FLAT_LOFT}")
+
     def _loft_through(self, n: A.Call, secs: list):
         """`loft([a, b, c, …])`. A list of two IS `loft(a, b)`."""
         self._check_loft_args(n, 1, len(secs))
         secs = [_seg_path(s) for s in secs]
+        self._refuse_flat_loft(secs)
         if len(secs) == 2:
             return G.Loft(secs[0], secs[1])
         try:
@@ -3963,7 +3984,9 @@ class Env:
         if len(n.pos) == 1 and isinstance(getattr(n.pos[0], "value", None), list):
             return self._loft_through(n, n.pos[0].value)      # `[a, b, c] |> loft()`
         self._check_loft_args(n, len(n.pos))
-        return G.Loft(_seg_path(self.eval(n.pos[0])), _seg_path(self.eval(n.pos[1])))
+        secs = [_seg_path(self.eval(p)) for p in n.pos]
+        self._refuse_flat_loft(secs)
+        return G.Loft(*secs)
 
     def _call_bridge(self, n: A.Call):
         return G.Bridge(self.eval(n.pos[0]), self.eval(n.pos[1]))
@@ -4045,7 +4068,7 @@ class Env:
             return (f"`faces from {frm.id}` found no `solid ∩ {frm.id}` / `solid ∖ "
                     f"{frm.id}` cut to mount on — the selector reads the cut face of the "
                     f"boolean this halfspace feeds")
-        aabb = self._geo_aabb(self.eval(host))
+        aabb = self._place_box(self.eval(host))
         if aabb is None:
             return None
         # ∩ keeps the +N side of the host → cut face outward = −N; `host ∖ cutter`
@@ -4112,6 +4135,42 @@ class Env:
             "Aitna has no subscripting — select by MEANING (`(∂ top) ∩ (∂ front)`, "
             "`faces(s, normal:…)`, `edges(s, direction:…)`) or vary an array copy "
             "by position with `of [a, b, …]`")
+
+    def _call_bounds(self, n: A.Call):
+        """`bounds(s)`: the exact box of a shape, or an error (`extent.py`)."""
+        g = self.eval(n.pos[0])
+        if isinstance(g, tuple) and g and g[0] == "segment":
+            g = G.Path([g[1], g[2]])
+        if not isinstance(g, G.GEO_TYPES):
+            raise EvalError("`bounds(s)` takes a shape")
+        what = _picks.text_of(n.pos[0]) or "…"
+        try:
+            box = _extent.bounds(g)
+        except _extent.No as no:
+            raise EvalError(_extent.refusal(what, no, self._before(n.pos[0], no.why)))
+        if box is None:
+            return g                    # the box of nothing is nothing
+        size = max([0.0] + [b - a for a, b in zip(*box)])
+        for k in range(3):
+            if box[1][k] - box[0][k] <= 1e-9 * size:
+                raise EvalError(_extent.flat(what, k))
+        # an exact value of the same place, where there is one
+        x = self._geo_aabb_x(g) or box
+        side = [tuple(e if abs(float(e) - v) <= 1e-12 * size else v for e, v in zip(ex, vs))
+                for ex, vs in zip(x, box)]
+        return self._prim("box", {"min": side[0], "max": side[1]})
+
+    def _before(self, e, why):
+        """The text of the shape that a cut or a bevel starts from, in the words of the author."""
+        node, _ = self.follow(e)
+        if why == "cut" and isinstance(node, A.Bin) and node.op in ("∖", "difference"):
+            return _picks.text_of(node.left)
+        if why == "bevel" and isinstance(node, A.Pipe):
+            return _picks.text_of(node.left)
+        if isinstance(node, A.Call) and node.pos and node.head in (
+                ("difference",) if why == "cut" else ("bevel", "round") if why == "bevel" else ()):
+            return _picks.text_of(node.pos[0])
+        return None
 
     def _call_section(self, n: A.Call):
         solid = self.eval(n.pos[0])
@@ -5055,18 +5114,18 @@ class Env:
         sigma = (spec / E) if metric else spec   # scalar: metric gap vs normalized pitch
         return [anchor + (j - (count - 1) / 2) * sigma for j in range(count)]
 
-    def _u_positions(self, spec, count, metric, au, v, ch):
-        """`_axis_positions` along u, for the copies at one `v`. A length is measured along the
+    def _v_positions(self, spec, count, metric, av, u, ch):
+        """`_axis_positions` along v, for the copies at one `u`. A length is measured along the
         line that they stand on (§3.8), which a bent ribbon makes longer or shorter than its
         rail."""
-        line = ch.line_at(v) if metric else None
+        line = ch.line_at(u) if metric else None
         if line is None:
-            return self._axis_positions(spec, count, ch.E_u, metric, au, periodic=ch.periodic_u)
+            return self._axis_positions(spec, count, ch.E_v, metric, av, periodic=ch.periodic_v)
         if line.length <= 1e-12:
             raise EvalError(_vocab.NO_LINE)
         at = self._axis_positions(spec, count, line.length, True,
-                                  line.length_at(XN.lower(au)) / line.length, periodic=ch.periodic_u)
-        return [line.u_at(s * line.length) for s in at]
+                                  line.length_at(XN.lower(av)) / line.length, periodic=ch.periodic_v)
+        return [line.v_at(s * line.length) for s in at]
 
     def _chart_layout(self, n: A.Call, ch):
         """List of (u, v, θ) chart coordinates for the mounted combinator — a MINT
@@ -5115,15 +5174,15 @@ class Env:
             radius = float(self.named(n, "radius", self._parg(n, 1, "radius", 0.0)))
             start = float(self.named(n, "start", 0.0))
             phis = [TAU * k / max(1, count) + start for k in range(count)]
-            vs = [av + (radius * fmath.sin(phi)) / (ch.E_v or 1.0) for phi in phis]
-            if not _one_line(ch, [av, *vs]):
+            us = [au + (radius * fmath.cos(phi)) / (ch.E_u or 1.0) for phi in phis]
+            if not _one_line(ch, [au, *us]):
                 raise EvalError(_vocab.BENT_RING)
-            line = ch.line_at(av)
+            line = ch.line_at(au)
             if line is None:
-                us = [au + (radius * fmath.cos(phi)) / (ch.E_u or 1.0) for phi in phis]
+                vs = [av + (radius * fmath.sin(phi)) / (ch.E_v or 1.0) for phi in phis]
             else:
-                mid = line.length_at(XN.lower(au))
-                us = [line.u_at(mid + radius * fmath.cos(phi)) for phi in phis]
+                mid = line.length_at(XN.lower(av))
+                vs = [line.v_at(mid + radius * fmath.sin(phi)) for phi in phis]
             return [(u, v, phi if h == "ring" else 0.0) for u, v, phi in zip(us, vs, phis)]
         # Cartesian: grid / linear
         key, node = next(iter(_vocab.spacing_args(h, n.pos, n.named)), ("spread", None))
@@ -5149,7 +5208,7 @@ class Env:
                     f"takes a scalar pitch or a range `lo..hi`, not "
                     f"`{spec}` — to anchor the row off-centre on v use "
                     f"`at:(u, v)`")
-            us = self._u_positions(spec, count, metric, au, av, ch)
+            us = self._axis_positions(spec, count, ch.E_u, metric, au, periodic=ch.periodic_u)
             return [(u, av, 0.0) for u in us]
         # grid
         rows = _count_of("grid", "rows", self._parg(n, 0, "rows", 1))
@@ -5170,10 +5229,10 @@ class Env:
                 "axes (u,v) only — a chart is a 2-D domain, no third axis to "
                 "price; give `gap:(du, dv)`")
         su, sv = self._split2(spec)
-        vrs = self._axis_positions(sv, rows, ch.E_v, metric, av, periodic=ch.periodic_v)
-        if metric and cols > 1 and not _one_line(ch, vrs):
+        ucs = self._axis_positions(su, cols, ch.E_u, metric, au, periodic=ch.periodic_u)
+        if metric and rows > 1 and not _one_line(ch, ucs):
             raise EvalError(_vocab.BENT_GRID)
-        ucs = self._u_positions(su, cols, metric, au, vrs[0] if vrs else av, ch)
+        vrs = self._v_positions(sv, rows, metric, av, ucs[0] if ucs else au, ch)
         out = []
         for v in vrs:
             for u in ucs:
@@ -5496,7 +5555,7 @@ class Env:
             recs.append(rec)
             total += self._copies(val)
             self._check_nested_copies("chain", total)
-            bb = self._geo_aabb(val)
+            bb = self._place_box(val)
             zmin, zmax = (bb[0][2], bb[1][2]) if bb is not None else (0.0, 0.0)
             mat = G.Mat4.translate((0.0, 0.0, acc_z - zmin))   # seat base at acc_z
             stamp_mats.append(mat)
@@ -7012,9 +7071,15 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             R = min((r for x, y in near[::max(1, len(near) // 16)] for d in ((0.1, 0.0), (0.0, 0.1))
                      if (r := _curv_radius(ch, x, y, (d[0] * span2d, d[1] * span2d)))),
                     default=None)
-            if R and sticker.face == "tube":
-                # an edge of the section is no curvature: `off_chord` below measures it
-                R = max(R, 0.9 * sticker.reach / math.pi)
+            if sticker.face == "tube":
+                # an edge of the section is no curvature: `off_chord` below measures it. And next to
+                # an edge a flat side is no large curve
+                corner = sticker.off_chord([p for fp in fps2d for c in fp["loops"] for p in c],
+                                           0.25 * span2d) > 1e-6 * span2d
+                if R or corner:
+                    R = max(R or 0.0, 0.9 * sticker.reach / math.pi)
+                if corner:
+                    R = min(R, 1.5 * sticker.reach / math.pi)
         else:
             R = _curv_radius(ch, (cavg_u + ox) / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
         if R:
@@ -7024,6 +7089,9 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
                 low = fmath.cos(math.pi / _SPH_SEG)
                 low = low * low
             sag = R * (1.0 - low)
+            if sticker is not None and sticker.face == "tube":
+                # a side that hardly bends: no facet is longer than the body
+                sag = min(sag, max(sticker.size) ** 2 / (8.0 * R))
             step = R * (TAU / (96.0 if sticker is None else 48.0))
             subdiv = max(0, min(4, int(math.ceil(
                 math.log2(max(1e-9, span2d / 8.0 / step))))))
@@ -7040,8 +7108,10 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             step *= 0.5
         if off > max(2.0 * sag, 0.9 * shallow):
             raise EvalError(
-                "E-CAP: a relief lies over a sharp edge of this tube, and it is not deep enough to go "
+                "E-CAP: a relief lies over a sharp edge of this body, and it is not deep enough to go "
                 f"round it. Make it at least {1000.0 * off / 0.9:.2f} mm deep, or move it off the edge (§3.9)")
+    maxdepth = max(abs(f["dz"]) for f in fps2d)
+    sink = max(2.0 * sag, off) + max(G.COINCIDENCE_EPS_FRAC * span2d, 0.05 * maxdepth)
     cuts = [] if region else None
     if region and sag:
         # a group with a region lifts to a wall of flat strips, and the arrangement cuts the
@@ -7064,13 +7134,15 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
                      if max(x0, y0 - k * step) < min(x1, y1 - k * step)]
 
     if sticker is not None and cuts:
-        flat = functools.lru_cache(None)(flat)
+        node = _relief_nodes(sticker, edge, (max(-f["dz"] if f["dz"] < 0.0 else sink for f in fps2d),
+                                            max(f["dz"] if f["dz"] > 0.0 else sink for f in fps2d)),
+                             [math.floor(f(v) / step - _STRIP_PHASE) for v in (xs, ys) for f in (min, max)])
 
         def lift(x, y, z):
             i, j = math.floor(x / step - _STRIP_PHASE), math.floor(y / step - _STRIP_PHASE)
             t, s = x / step - _STRIP_PHASE - i, y / step - _STRIP_PHASE - j
-            a, c = flat(edge(i), edge(j), z), flat(edge(i + 1), edge(j + 1), z)
-            b = flat(edge(i + 1), edge(j), z) if t >= s else flat(edge(i), edge(j + 1), z)
+            a, c = node(i, j, z), node(i + 1, j + 1, z)
+            b = node(i + 1, j, z) if t >= s else node(i, j + 1, z)
             hi, lo = max(t, s), min(t, s)
             return tuple(a[q] * (1.0 - hi) + b[q] * (hi - lo) + c[q] * lo for q in range(3))
     elif cuts:
@@ -7079,8 +7151,6 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             t = x / step - _STRIP_PHASE - k
             a, b = flat(edge(k), y, z), flat(edge(k + 1), y, z)
             return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
-    maxdepth = max(abs(f["dz"]) for f in fps2d)
-    sink = max(2.0 * sag, off) + max(G.COINCIDENCE_EPS_FRAC * span2d, 0.05 * maxdepth)
     raised, cut = _arrange.region_meshes(fps2d, span2d, sink, subdiv=subdiv, cuts=cuts,
                                          twin=sticker is not None)
     ix = part_ix[m0["owner"]]
@@ -7104,6 +7174,86 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
         mesh = G.MeshData(verts=verts, faces=faces, spans=spans)
         geo = G.Op(op, geo, mesh)
     raw_parts[ix] = (pname, geo)
+
+
+def _relief_nodes(sticker, edge, h, box):
+    """`node(i, j, z)`: the corner of the cells of a relief at `edge(i)`, `edge(j)` of the plane of
+    the sticker, `z` off the surface. `h` is how far the relief goes below it and above it, and `box` the first and the last cell
+    in `i` and then in `j`.
+
+    Next to an edge of a body, normals square to its two sides would cross below the surface. So
+    there a corner takes the mean of the normals about it, as long as needed to stay on its own side
+    of the next one: the floor then goes round the edge in a mitre. The mean is divided by its part
+    square to the surface, so each flat side has a flat floor at the depth of the mark.
+    If no width is enough, the one with the longest step stays."""
+    def dot(a, b):
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+    @functools.lru_cache(None)
+    def at(i, j):
+        return sticker.sample(edge(i), edge(j))[:2]
+
+    @functools.lru_cache(None)
+    def mean(i, j):
+        """The mean normal between the corners `i` and `i + 1`."""
+        a, b, lo, hi = at(i, j)[1], at(i + 1, j)[1], 0.0, 1.0
+        if dot(a, b) < 0.99:                          # where between them is the edge?
+            for _ in range(30):
+                t = 0.5 * (lo + hi)
+                n = sticker.sample(edge(i + t), edge(j))[1]
+                lo, hi = (t, hi) if dot(n, a) >= dot(n, b) else (lo, t)
+        t = 0.5 * (lo + hi)
+        return [p * t + q * (1.0 - t) for p, q in zip(a, b)]
+
+    def normals(wide):
+        @functools.lru_cache(None)
+        def normal(i, j):
+            n = at(i, j)[1]
+            if not wide:
+                return n
+            near = [mean(i + q, j) for q in range(-wide, wide)]
+            m = [sum(p[z] for p in near) for z in range(3)]
+            size = max(dot(m, n), 0.2 * (2 * wide))
+            return m[0] / size, m[1] / size, m[2] / size
+        return normal
+
+    def advance(normal):
+        """The smallest step from a corner of the floor or of the top to the next one, as a part of
+        the step on the surface. Each is measured along the surface at the one corner and at the
+        other. It is negative where the two corners pass each other."""
+        least = 1.0
+        for j in range(box[2], box[3] + 2):
+            for i in range(box[0], box[1] + 1):
+                for to in ((i + 1, j), (i + 1, j + 1)):
+                    d = [b - a for a, b in zip(at(i, j)[0], at(*to)[0])]
+                    dn = [b - a for a, b in zip(normal(i, j), normal(*to))]
+                    for n in (at(i, j)[1], at(*to)[1]):
+                        part = dot(d, n)
+                        along = [p - q * part for p, q in zip(d, n)]
+                        turn = dot(along, dn) / max(dot(along, d), 1e-6 * dot(d, d))
+                        least = min(least, 1.0 - h[0] * turn, 1.0 + h[1] * turn)
+        return least
+
+    def round_the_body(normal):
+        """Is a mean taken so far round the body that it no longer points out of the surface?"""
+        return any(dot(normal(i, j), at(i, j)[1]) < 0.999
+                   for j in range(box[2], box[3] + 2) for i in range(box[0], box[1] + 2))
+
+    wide, normal = 0, normals(0)
+    step = advance(normal) if sticker.face == "tube" else 1.0
+    while step < 0.1 and wide < 32:
+        wide = max(1, 2 * wide)
+        wider = normals(wide)
+        if wide > 1 and round_the_body(wider):
+            break
+        more = advance(wider)
+        if more > step:
+            step, normal = more, wider
+
+    def node(i, j, z):
+        o, n = at(i, j)[0], normal(i, j)
+        return (o[0] + n[0] * z, o[1] + n[1] * z, o[2] + n[2] * z)
+    return node
 
 
 def _mark_poly_2d(m, cx, cy, frame=None):
@@ -7430,7 +7580,7 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
                 # a later `attach <host> …` left the copies behind).
                 local_attach_mats[name] = G.Mat4()
             except Exception as e:
-                if strict:
+                if strict or _chart.LAW_NO_CHART in str(e):
                     raise
                 EVAL_SKIPS.append((sd.name, f"attach {name}", f"{type(e).__name__}: {e}"))
                 print(f"  ! attach '{name}' (distribute) skipped: {type(e).__name__}: {e}")
@@ -7442,7 +7592,8 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
             for reason in seat_report:
                 graph.seat_declines.append({"part": name, "reason": reason})
         except Exception as e:
-            if strict:
+            # a form that is not implemented yet is an error and no skip: the author asked for it
+            if strict or _chart.LAW_NO_CHART in str(e):
                 raise
             # label the drop as the ATTACH (so a diagnostic points at the attach
             # statement, where the failure is, not the part's declaration line)
@@ -8407,6 +8558,39 @@ def _sel_vec(env, node, default=(0.0, 0.0, 1.0)):
         return default
 
 
+def _tubular_target(env, on, node):
+    """The finish region of `tubular on s`: the planes of the end caps, which it leaves out, and what
+    names one wall or one side (`chart.tubular_region`). A round primitive gives the `lateral`
+    region of its own selector."""
+    _fc, way = node.named.get("facing"), node.named.get("direction")
+    facing = _fc.id if isinstance(_fc, A.Name) else "outward"
+    if env is None or on is None:
+        return {"kind": "tubular", "caps": [], "facing": facing, "rail": None}
+    host = env.eval(on)
+    way = None if way is None else env._v3(env.eval(way))
+    base = _chart._peel_xf(host)[0]
+    sweep = isinstance(base, G.Sweep)
+    if sweep and base.law and way is None and facing == "outward":
+        pass                                    # no coordinates, and a finish needs none
+    else:
+        got = _chart.side_wall(env, host, facing, way)
+        ch = None if isinstance(got, str) else _chart.tubular_on_solid(env, host, facing, way)
+        if ch is None or not ch.charted:
+            raise EvalError(f"E-CAP: cannot paint this face — {got if ch is None else ch.reason}")
+        if got[1] == "chart":
+            return {"kind": "lateral", "axis": _wall_axis_of(env, on), "shape": got[2][0],
+                    "facing": facing}
+    hollow = sweep and isinstance(_chart._peel_xf(base.profile)[0], G.Prim) \
+        and _chart._peel_xf(base.profile)[0].kind in ("disc", "annulus")
+    caps = _tube_caps(env, on) if sweep else \
+        [pl for pl in (_cap_plane(env, on, w) for w in ("start", "end")) if pl]
+    sel = {"kind": "tubular", "caps": caps, "facing": facing,
+           "rail": _tube_rail(env, on) if hollow else None}
+    if not (sweep and base.law) and (not hollow or way is not None):
+        sel.update(_chart.tubular_region(env, host, facing, way))
+    return sel
+
+
 def _tube_caps(env, on_node):
     """The end-cap planes [(point, normal)] of a swept tube, for the `tubular` finish
     to exclude when selecting the WALL. A CLOSED rail (a torus) has no caps → []. The
@@ -8599,6 +8783,8 @@ def _pose_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
                        for p, n in (sel.get("caps") or [])]
         if sel.get("rail"):
             sel["rail"] = [mat.xform_point(p) for p in sel["rail"]]
+        if sel.get("walls"):
+            sel["walls"] = [{**w, "at": [mat.xform_point(p) for p in w["at"]]} for w in sel["walls"]]
     elif sel.get("normal") is not None:           # a family, or a narrowed provenance
         sel["normal"] = mat.xform_dir(sel["normal"], law="covector")
         if sel.get("copies"):
@@ -8632,6 +8818,8 @@ def _pose_footprint(m: dict, mat: "G.Mat4") -> dict:
                         "xy": [(x * k, y * k) for x, y in c["xy"]],
                         "turn": [v * k for v in c["turn"]], "box": [v * k for v in c["box"]],
                         "place": [c["place"][0] * k, c["place"][1] * k, c["place"][2]]}
+        if "diagonal" in c:
+            out["cells"]["diagonal"] = c["diagonal"]
     if "sticker" in m:
         s, k = m["sticker"], max(su, sv)
         out["sticker"] = {**s, "o": mat.xform_point(s["o"]),
@@ -8730,6 +8918,8 @@ def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
             at = [m_i.u, m_i.v, fmath.atan2(m_i.turn[1], m_i.turn[0])]
             if c_i.face == "tube":
                 rec["cells"] = {**c_i.cells(fp["hw"], fp["hh"], *at), "place": at}
+                for key in ("walls", "side"):    # the cells say where, also past the edge of a side
+                    sel.pop(key, None)
             else:
                 rec["sticker"] = {**c_i.wire, "at": at}
         marks.append(rec)
@@ -9132,13 +9322,8 @@ def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> 
                 # ANY hollow (boolean-cut OR `annulus`-extrude), no provenance handle needed.
                 facing = _fc.id if isinstance(_fc, A.Name) else "outward"
                 sel = {"kind": "lateral", "axis": ax, "shape": h, "facing": facing}
-            else:                                 # tubular: the wall of a swept tube
-                _fc = node.named.get("facing")
-                # `facing:inward` paints only the BORE wall of a HOLLOW (annulus-section) pipe —
-                # the rail centreline tells bore (normal toward it) from outer (away).
-                facing = _fc.id if isinstance(_fc, A.Name) else "outward"
-                sel = {"kind": "tubular", "caps": _tube_caps(env, on),
-                       "facing": facing, "rail": _tube_rail(env, on)}
+            else:
+                sel = _tubular_target(env, on, node)
             return ("region", owner if owner else _finish_owner(node, parts, bindings), sel)
         if h == "faces" and "from" in node.clause_expr:
             from_expr = node.clause_expr["from"]

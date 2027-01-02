@@ -262,7 +262,7 @@ def clash_pins(tier: str) -> dict:
 
 # The two finish codes, together. `finish_errors` on the Rust side excuses
 # exactly these and nothing else: the port declines a construct the reference
-# paints (a `tubular` selector, a relief-sugar target the wire cannot narrow),
+# paints (a relief-sugar target the wire cannot narrow),
 # so it has NO answer about that finish. Every geometry
 # code still grades on such an asset, because none of them reads a finish.
 FINISH_CODES = ("W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS")
@@ -546,13 +546,6 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
     ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'tiles_new')):
         'twisted-panel',
 }
-
-# `inlaid_table`: the wood and the line of two apron halves. A row names a host with all its parts, so one
-# pair of parts changes four rows.
-for _k in range(4):
-    _w0, _w1, _l0, _l1 = (f"apron__{_k}__halves__{h}__{p}" for p in ("wood", "line") for h in (0, 1))
-    for _row in ((_l0, _w0), (_l0, _w0, _l1, _w1), (_l0, _w0, _l1), (_l1, _w1)):
-        _KNOWN_ANIMATION_ONLY[('aitna/gallery/inlaid_table.aitna', 'I-LOOSE', _row)] = 'mesh-resolution'
 
 # Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a
 # different question, not a superset of verdicts: `W-FLOAT` reads the intensive

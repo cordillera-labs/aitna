@@ -31,8 +31,9 @@
 use serde_json::{json, Value};
 
 use crate::curve;
-use crate::geo::{line_pieces, Geo, Piece};
-use crate::geom;
+use crate::geo::{Geo, Piece};
+use crate::extent;
+use crate::geom::{self, as_mat4, geom_param, path_pts_to_v3, prim_rim, prim_rim_pieces};
 use crate::loft;
 use crate::mat4::{DirLaw, Mat4};
 use crate::pathmath::{neumaier_sum, sample_polyline};
@@ -121,14 +122,18 @@ pub struct Chart {
     /// cone is `metric = false` and still tier 1, because `g` casts a ray and
     /// never divides a length by `e_u`.
     pub seat: Option<crate::seat::SeatHost>,
-    /// Of a ribbon: the u of each rail point, and the exact length of the rail over the length
+    /// Of a ribbon: the v of each rail point, and the exact length of the rail over the length
     /// of the walk. For [`Chart::line_at`].
     rail: Option<(Vec<f64>, f64)>,
     /// How a swept tube bends, for the sticker of a mark on it.
     pub(crate) bends: Option<std::rc::Rc<crate::tube::Bends>>,
+    /// The facets of a loft, for the same.
+    net: Option<crate::net::Lazy>,
+    /// Of a part of a tube: the whole tube and `[u0, u1, v0, v1]`, for the same sticker.
+    window: Option<Box<(Chart, [f64; 4])>>,
 }
 
-/// A line `u -> sample(u, v)` of a ribbon (`chart.py::Line`): the length from `u = 0` to each knot.
+/// A line `v -> sample(u, v)` of a ribbon (`chart.py::Line`): the length from `v = 0` to each knot.
 pub(crate) struct Line {
     knots: Vec<f64>,
     acc: Vec<f64>,
@@ -150,11 +155,11 @@ impl Line {
         turns * ys[last] + ys[i - 1] + (ys[i] - ys[i - 1]) * f
     }
 
-    pub(crate) fn length_at(&self, u: f64) -> f64 {
-        Line::read(&self.knots, &self.acc, u)
+    pub(crate) fn length_at(&self, v: f64) -> f64 {
+        Line::read(&self.knots, &self.acc, v)
     }
 
-    pub(crate) fn u_at(&self, length: f64) -> f64 {
+    pub(crate) fn v_at(&self, length: f64) -> f64 {
         Line::read(&self.acc, &self.knots, length)
     }
 
@@ -164,16 +169,27 @@ impl Line {
     }
 }
 
-/// [`Chart::rail`] on the window `u0..u1` of the rail (`_map_rail`).
-fn map_rail(rail: &Option<(Vec<f64>, f64)>, u0: f64, u1: f64) -> Option<(Vec<f64>, f64)> {
-    let (knots, exact) = rail.as_ref().filter(|_| u0 != u1)?;
-    let mut inside: Vec<f64> = knots.iter().map(|k| (k - u0) / (u1 - u0)).collect();
+/// [`Chart::rail`] on the window `v0..v1` of the rail (`_map_rail`).
+fn map_rail(rail: &Option<(Vec<f64>, f64)>, v0: f64, v1: f64) -> Option<(Vec<f64>, f64)> {
+    let (knots, exact) = rail.as_ref().filter(|_| v0 != v1)?;
+    let mut inside: Vec<f64> = knots.iter().map(|k| (k - v0) / (v1 - v0)).collect();
     inside.retain(|k| 1e-12 < *k && *k < 1.0 - 1e-12);
     inside.sort_by(f64::total_cmp);
     Some(([vec![0.0], inside, vec![1.0]].concat(), *exact))
 }
 
 impl Chart {
+    /// The same points, for the sticker of a part of this tube.
+    fn sampler(&self) -> Chart {
+        Chart {
+            domain_u: self.domain_u,
+            domain_v: self.domain_v,
+            bends: self.bends.clone(),
+            net: self.net.clone(),
+            ..Chart::new(self.sample_fn.clone(), self.e_u, self.e_v)
+        }
+    }
+
     fn new(sample_fn: SampleFn, e_u: f64, e_v: f64) -> Chart {
         Chart {
             sample_fn,
@@ -191,6 +207,8 @@ impl Chart {
             seat: None,
             rail: None,
             bends: None,
+            net: None,
+            window: None,
         }
     }
 
@@ -214,7 +232,7 @@ impl Chart {
 
     /// `(su, sv, even)`: how much `mat`, which is no similarity, lengthens the steps along u and
     /// along v (`Chart._stretch`, AF-503). Not `even`: the factor is not the same all over the
-    /// surface, so a length has no one step there. A ribbon measures its own lines, so its u is
+    /// surface, so a length has no one step there. A ribbon measures its own lines, so its v is
     /// exempt.
     fn stretch(&self, mat: &Mat4, s: f64) -> (f64, f64, bool) {
         if !self.metric {
@@ -233,31 +251,31 @@ impl Chart {
             hi - fs.iter().copied().fold(f64::MAX, f64::min) <= 1e-9 * hi
         };
         let one = |f: f64| if f == 0.0 { 1.0 } else { f };
-        (one(us[0]), one(vs[0]), even(&vs) && (self.rail.is_some() || even(&us)))
+        (one(us[0]), one(vs[0]), even(&us) && (self.rail.is_some() || even(&vs)))
     }
 
-    /// The line `u -> sample(u, v)` of a ribbon, where its lengths are not those of `e_u`
+    /// The line `v -> sample(u, v)` of a ribbon, where its lengths are not those of `e_v`
     /// (`Chart.line_at`): a ribbon that bends in its own plane is longer on the outside of the
     /// bend. Else `None`.
-    pub(crate) fn line_at(&self, v: f64) -> Option<Line> {
+    pub(crate) fn line_at(&self, u: f64) -> Option<Line> {
         let (knots, exact) = self.rail.as_ref()?;
-        let pts: Vec<V3> = knots.iter().map(|&u| (self.sample_fn)(u, v).0).collect();
+        let pts: Vec<V3> = knots.iter().map(|&v| (self.sample_fn)(u, v).0).collect();
         let mut acc = vec![0.0];
         for w in pts.windows(2) {
             acc.push(acc[acc.len() - 1] + dist3(w[0], w[1]) * exact);
         }
-        let on_the_rail = |(u, s): (&f64, &f64)| (s - u * self.e_u).abs() <= 1e-9 * self.e_u;
+        let on_the_rail = |(v, s): (&f64, &f64)| (s - v * self.e_v).abs() <= 1e-9 * self.e_v;
         if knots.iter().zip(&acc).all(on_the_rail) {
             return None;
         }
         Some(Line { knots: knots.clone(), acc })
     }
 
-    /// Do the lines of a ribbon at each of `vs` have the same lengths (`_one_line`)?
-    pub(crate) fn one_line(&self, vs: &[f64]) -> bool {
-        let Some((v0, rest)) = vs.split_first().filter(|_| self.rail.is_some()) else { return true };
-        let first = self.line_at(*v0);
-        rest.iter().all(|v| match (self.line_at(*v), &first) {
+    /// Do the lines of a ribbon at each of `us` have the same lengths (`_one_line`)?
+    pub(crate) fn one_line(&self, us: &[f64]) -> bool {
+        let Some((u0, rest)) = us.split_first().filter(|_| self.rail.is_some()) else { return true };
+        let first = self.line_at(*u0);
+        rest.iter().all(|u| match (self.line_at(*u), &first) {
             (None, None) => true,
             (Some(a), Some(b)) => a.same(b),
             _ => false,
@@ -286,6 +304,8 @@ impl Chart {
             }
         };
         let (su, sv, even) = if is_similarity(&mat) { (s, s, true) } else { self.stretch(&mat, s) };
+        let window = self.window.map(|w| Box::new((w.0.transformed(mat.clone()), w.1)));
+        let net = self.net.map(|n| n.transformed(mat.clone(), s));
         let inner = self.sample_fn;
         let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
             let (o, n, tu, _tv) = inner(u, v);
@@ -311,6 +331,8 @@ impl Chart {
             seat: self.seat.map(|h| h.scaled(su)),
             rail: self.rail,
             bends: self.bends.map(|b| b.scaled(s).into()),
+            net,
+            window,
         }
     }
 }
@@ -411,6 +433,24 @@ enum StickerOn {
         e: V3,
     },
     Tube(crate::tube::Tube),
+    /// The wall of a loft, and its chart.
+    Net(std::rc::Rc<crate::net::Net>, Face),
+}
+
+/// The points of a chart. It is a closure, so its anchor says which one it is.
+#[derive(Clone)]
+struct Face(SampleFn);
+
+impl std::fmt::Debug for Face {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Face")
+    }
+}
+
+impl PartialEq for Face {
+    fn eq(&self, _: &Face) -> bool {
+        true
+    }
 }
 
 impl StickerOn {
@@ -441,21 +481,40 @@ impl Sticker {
         matches!(self.on, StickerOn::Sphere { .. })
     }
 
-    /// The sticker of the face `ch` at `(u, v)`. `None` for a face that has no such map yet.
+    /// The sticker of the face `ch` at `(u, v)`. `None` for a face that has no such map yet. A part
+    /// of a tube, as one side of square tubing, takes that of the whole tube, so a mark goes on past
+    /// the edge of that part.
     pub fn new(ch: &Chart, u: f64, v: f64) -> Option<Sticker> {
         use crate::seat::SeatHost;
+        if let Some(w) = &ch.window {
+            let (whole, [u0, u1, v0, v1]) = &**w;
+            return Sticker::new(whole, u0 + (u1 - u0) * u, v0 + (v1 - v0) * v);
+        }
+        if let Some(wall) = &ch.net {
+            let wall = wall.wall();
+            let u = u - u.floor();
+            let (o, n, x, _tv) = ch.sample(u, v);
+            let (s0, w0) = wall.place(u, v, o);
+            let net = crate::net::Net::new(wall.clone(), (s0, w0), x, n)?;
+            let on = StickerOn::Net(net.into(), Face(ch.sample_fn.clone()));
+            let reach = 0.5 * wall.round(s0);
+            return Some(Sticker { anchor: (u, v), reach, o, n, x, y: cross(n, x), on });
+        }
         if let Some(bends) = &ch.bends {
             let fold = |x: f64, d: Domain| if d == Domain::Periodic { x - x.floor() } else { x };
             let (u, v) = (fold(u, ch.domain_u), fold(v, ch.domain_v));
             let (o, n, x, _tv) = ch.sample(u, v);
             let y = cross(n, x);
-            // does `y` run with `w`, or against it? `t̂_v` of a chart that was moved is
-            // `n̂ × t̂_u`, so the points say it
-            let way = sub(ch.sample(u, v + 1e-3).0, ch.sample(u, v - 1e-3).0);
-            let side = if dot(y, way) >= 0.0 { 1.0 } else { -1.0 };
-            let face = (ch.sample_fn.clone(), ch.domain_u == Domain::Periodic);
-            let tube = crate::tube::Tube::new(bends.clone(), face, (u, v), side);
-            let reach = 0.5 * bends.e_v;
+            // does `x` run with `w`, and `y` with `s`, or against it? The frame of a bore or of a
+            // mirrored body turns, so the points say it
+            let with = |t: V3, a: (f64, f64), b: (f64, f64)| {
+                if dot(t, sub(ch.sample(a.0, a.1).0, ch.sample(b.0, b.1).0)) >= 0.0 { 1.0 } else { -1.0 }
+            };
+            let signs =
+                (with(x, (u + 1e-3, v), (u - 1e-3, v)), with(y, (u, v + 1e-3), (u, v - 1e-3)));
+            let face = (ch.sample_fn.clone(), ch.domain_v == Domain::Periodic);
+            let tube = crate::tube::Tube::new(bends.clone(), face, (u, v), signs);
+            let reach = 0.5 * bends.e_w;
             return Some(Sticker { anchor: (u, v), reach, o, n, x, y, on: StickerOn::Tube(tube) });
         }
         let seat = ch.seat.as_ref()?;
@@ -478,7 +537,7 @@ impl Sticker {
         match &self.on {
             StickerOn::Sphere { r, .. } => w["sphere"] = serde_json::json!(r),
             StickerOn::Cone { r, dr, h, .. } => w["cone"] = serde_json::json!([r, dr, h]),
-            StickerOn::Tube(_) => {}
+            StickerOn::Tube(_) | StickerOn::Net(..) => {}
         }
         w
     }
@@ -550,6 +609,14 @@ impl Sticker {
     pub fn sample(&self, x: f64, y: f64) -> Frame4 {
         match self.on {
             StickerOn::Tube(ref t) => t.sample(x, y),
+            StickerOn::Net(ref net, ref face) => {
+                let (s, w, way) = net.walk(x, y);
+                let (e_s, e_w) = net.size();
+                let u = w / e_w;
+                let n2 = face.0(u - u.floor(), s / e_s).1;
+                let tu = norm(sub(way, mul(n2, dot(way, n2))));
+                (net.point(x, y), n2, tu, cross(n2, tu))
+            }
             StickerOn::Sphere { r, c } => {
                 let d = (x * x + y * y).sqrt();
                 if d < 1e-15 {
@@ -584,7 +651,7 @@ impl Sticker {
     pub fn locate(&self, p: V3) -> (f64, f64) {
         match self.on {
             // a point of a tube has no closed form: `find` takes the place on the wall
-            StickerOn::Tube(_) => (f64::INFINITY, 0.0),
+            StickerOn::Tube(_) | StickerOn::Net(..) => (f64::INFINITY, 0.0),
             StickerOn::Sphere { r, c } => {
                 let q = norm(sub(p, c));
                 let (a, b, h) = (dot(q, self.x), dot(q, self.y), dot(q, self.n));
@@ -615,6 +682,10 @@ impl Sticker {
                 let (s, w, _) = t.walk(x, y);
                 Place::Wall(s, w)
             }
+            StickerOn::Net(net, _) => {
+                let (s, w, _) = net.walk(x, y);
+                Place::Wall(s, w)
+            }
             _ => Place::Point(self.sample(x, y).0),
         }
     }
@@ -623,6 +694,7 @@ impl Sticker {
     pub fn find(&self, p: Place) -> (f64, f64) {
         match (&self.on, p) {
             (StickerOn::Tube(t), Place::Wall(s, w)) => t.find(s, w, true),
+            (StickerOn::Net(net, _), Place::Wall(s, w)) => net.find(s, w),
             (_, Place::Point(p)) => self.locate(p),
             _ => (f64::INFINITY, 0.0),
         }
@@ -637,6 +709,13 @@ impl Sticker {
     pub fn cells(&self, hw: f64, hh: f64, at: [f64; 3]) -> Option<serde_json::Value> {
         match &self.on {
             StickerOn::Tube(t) => Some(t.cells(hw, hh, at)),
+            StickerOn::Net(net, _) => {
+                let walk = |x: f64, y: f64| {
+                    let (s, w, _) = net.walk(x, y);
+                    (s, w)
+                };
+                Some(net.cells(crate::tube::footprint_box(walk, hw, hh, at), at))
+            }
             _ => None,
         }
     }
@@ -645,6 +724,7 @@ impl Sticker {
     pub fn off_chord(&self, pts: &[(f64, f64)], len: f64) -> f64 {
         match &self.on {
             StickerOn::Tube(t) => t.off_chord(pts, len),
+            StickerOn::Net(net, _) => net.off_chord(pts, len),
             _ => 0.0,
         }
     }
@@ -658,8 +738,23 @@ impl Sticker {
         }
     }
 
+    /// On a tube, 1.5 times the radius of a round section of the same length.
+    pub fn most_round(&self) -> f64 {
+        1.5 * self.reach / std::f64::consts::PI
+    }
+
+    /// On a tube, the larger of its length and the way round.
+    pub fn size(&self) -> Option<f64> {
+        let (s, w) = match &self.on {
+            StickerOn::Tube(t) => t.size(),
+            StickerOn::Net(net, _) => net.size(),
+            _ => return None,
+        };
+        Some(s.max(w))
+    }
+
     pub fn is_tube(&self) -> bool {
-        matches!(self.on, StickerOn::Tube(_))
+        matches!(self.on, StickerOn::Tube(_) | StickerOn::Net(..))
     }
 
     /// Does the line to `(x, y)` stay where the map has one answer? `part` is the part of the reach
@@ -667,14 +762,17 @@ impl Sticker {
     pub fn fits(&self, x: f64, y: f64, part: f64) -> bool {
         match &self.on {
             StickerOn::Tube(t) => t.fits(x, y),
+            StickerOn::Net(net, _) => net.fits(x, y),
             _ => (x * x + y * y).sqrt() <= part * self.reach,
         }
     }
 
     /// Is `(x, y)` on the face?
     pub fn holds(&self, x: f64, y: f64) -> bool {
-        if let StickerOn::Tube(t) = &self.on {
-            return t.holds(x, y);
+        match &self.on {
+            StickerOn::Tube(t) => return t.holds(x, y),
+            StickerOn::Net(net, _) => return net.holds(x, y),
+            _ => {}
         }
         let StickerOn::Cone { r0, dr, k, s, rho0, .. } = self.on else { return true };
         let down = rho0 - s * y;
@@ -718,6 +816,8 @@ fn uncharted(reason: impl Into<String>) -> Chart {
         seat: None,
         rail: None,
         bends: None,
+        net: None,
+        window: None,
     }
 }
 
@@ -747,17 +847,6 @@ pub(crate) fn peel_xf(geo: &Geo) -> (&Geo, Mat4) {
         }
     }
     (cur, mat)
-}
-
-pub(crate) fn as_mat4(node: &Geo) -> Mat4 {
-    if let Geo::Mat4 { m, .. } = node {
-        if m.len() == 16 {
-            let mut arr = [0.0f64; 16];
-            arr.copy_from_slice(&m[..16]);
-            return Mat4::of(arr);
-        }
-    }
-    Mat4::IDENT
 }
 
 // --------------------------------------------------------------------------- //
@@ -852,22 +941,9 @@ fn flat_chart(prim_kind: &str, params: &Value) -> Chart {
     ch
 }
 
-pub(crate) fn geom_param(params: &Value, key: &str, default: f64) -> f64 {
-    params.get(key).and_then(Value::as_f64).unwrap_or(default)
-}
-
-/// `ev._geo_centroid` (`evaluator.py:1403`): the AABB midpoint of a geo value —
-/// pure arithmetic (`(lo+hi)/2` per axis; NO `dist`/summation), so it stays
-/// byte-exact. `(0,0,0)` for an unmeasurable geo, matching the reference.
+/// The middle of the box of `geo` as floats: a chart samples in floats.
 fn geo_centroid(geo: &Geo) -> V3 {
-    match geom::geo_aabb(geo) {
-        Some((lo, hi)) => [
-            (lo[0] + hi[0]) / 2.0,
-            (lo[1] + hi[1]) / 2.0,
-            (lo[2] + hi[2]) / 2.0,
-        ],
-        None => [0.0, 0.0, 0.0],
-    }
+    extent::place_box(geo).map_or([0.0; 3], |(lo, hi)| [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0))
 }
 
 /// `geo.params.get("facing", facing)` (`chart.py:963`) — the selector's own `facing:`
@@ -928,7 +1004,7 @@ fn polygon_side(base: &Geo, n: V3) -> Option<(f64, f64)> {
 /// `chart.py:436`).
 fn planar_on_solid(host: &Geo, n: V3) -> Chart {
     let (base, mat) = peel_xf(host);
-    let Some((bmin, bmax)) = geom::face_aabb(base) else {
+    let Some((bmin, bmax)) = extent::place_box(base) else {
         return uncharted("planar host has no measurable extent");
     };
     let (x0, y0, z0) = (bmin[0], bmin[1], bmin[2]);
@@ -1173,7 +1249,16 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
     let domain_v = restrict(parent.domain_v, v0, v1);
     let flat = parent.flat;
     let seat = parent.seat.clone().map(|h| h.restricted_v(v0, v1));
-    let rail = map_rail(&parent.rail, u0, u1);
+    let window = match &parent.window {
+        _ if parent.bends.is_some() || parent.net.is_some() => Some((parent.sampler(), [u0, u1, v0, v1])),
+        Some(w) => {
+            let (whole, [a0, a1, b0, b1]) = &**w;
+            let (a, b) = (a1 - a0, b1 - b0);
+            Some((whole.sampler(), [a0 + a * u0, a0 + a * u1, b0 + b * v0, b0 + b * v1]))
+        }
+        None => None,
+    };
+    let rail = map_rail(&parent.rail, v0, v1);
     let inner = parent;
     let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         inner.sample(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
@@ -1198,6 +1283,8 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
         seat,
         rail,
         bends: None,
+        net: None,
+        window: window.map(Box::new),
     }
 }
 
@@ -1220,7 +1307,7 @@ fn side(parent: Chart, which: &str) -> Chart {
         Some(crate::seat::SeatHost::Plane) => Some(crate::seat::SeatHost::Plane),
         _ => None,
     };
-    let rail = map_rail(&parent.rail, 1.0, 0.0);
+    let rail = parent.rail.clone();
     let inner = parent;
     let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let (o, n, tu, tv) = inner.sample(1.0 - u, v);
@@ -1242,6 +1329,8 @@ fn side(parent: Chart, which: &str) -> Chart {
         seat,
         rail,
         bends: None,
+        net: None,
+        window: None,
     }
 }
 
@@ -1261,149 +1350,6 @@ fn side(parent: Chart, which: &str) -> Chart {
 /// axis is periodic). Uses `math.dist` (`vector_norm`).
 fn closed_loop3(pts: &[V3]) -> bool {
     pts.len() >= 3 && dist3(pts[0], pts[pts.len() - 1]) < 1e-6
-}
-
-/// Path pts `Value` (a JSON array of `[x,y,z]`) → world-space vec3 list.
-pub(crate) fn path_pts_to_v3(pts: &Value) -> Vec<V3> {
-    pts.as_array()
-        .map(|arr| {
-            arr.iter()
-                .map(|p| {
-                    let a = p.as_array();
-                    let g = |i: usize| a.and_then(|a| a.get(i)).and_then(Value::as_f64).unwrap_or(0.0);
-                    [g(0), g(1), g(2)]
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The closed rim of a regular polygon, from the left end of its bottom edge.
-fn polygon_ring(sides: usize, r: f64) -> Vec<V3> {
-    let c = crate::pathmath::polygon_corners(sides, r);
-    c.iter().chain(&c[..1]).map(|p| [p[0], p[1], 0.0]).collect()
-}
-
-/// `_prim_rim` (`evaluator.py:1594`): the closed boundary loop of a planar Prim
-/// (the curve a `disc`/`quad`/`ngon`/`sector` denotes), in local coords. `None`
-/// for a Prim with no planar rim. `2 * math.pi * i / seg` in the reference's
-/// exact order.
-fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
-    use std::f64::consts::PI;
-    match kind {
-        "disc" => {
-            let r = geom_param(params, "r", 0.5);
-            let seg = 48usize;
-            Some(
-                (0..=seg)
-                    .map(|i| {
-                        let a = 2.0 * PI * (i as f64) / (seg as f64);
-                        [r * libm::cos(a), r * libm::sin(a), 0.0]
-                    })
-                    .collect(),
-            )
-        }
-        "quad" => {
-            let w = geom_param(params, "w", 1.0) / 2.0;
-            let h = geom_param(params, "h", 1.0) / 2.0;
-            Some(vec![
-                [-w, -h, 0.0],
-                [w, -h, 0.0],
-                [w, h, 0.0],
-                [-w, h, 0.0],
-                [-w, -h, 0.0],
-            ])
-        }
-        "ngon" => {
-            let r = geom_param(params, "r", 0.5);
-            let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
-            let seg = (sides as i64).max(3) as usize;
-            Some(polygon_ring(seg, r))
-        }
-        "sector" => {
-            // the closed boundary of a `sector(r, a0, a1)`: the arc from a0 to
-            // a1, then the two radial edges closing through the centre — a
-            // sector is not full-circle in general, so the boundary is NOT the
-            // arc alone. u=0 lands at the arc's own start (rim at a0), the
-            // sector's counterpart of disc's u=0 at angle 0 (disc has no a0 of
-            // its own to start from). The arc portion samples at
-            // `pathmath::ARC_STEPS` — the VALUE-layer `arc` convention, not the
-            // mesher's adaptive `_bm_sector` segment count.
-            let r = geom_param(params, "r", 0.5);
-            let a0 = geom_param(params, "a0", 0.0);
-            let a1 = geom_param(params, "a1", 2.0 * PI);
-            let steps = crate::pathmath::ARC_STEPS;
-            let mut pts: Vec<V3> = (0..=steps)
-                .map(|i| {
-                    let a = a0 + (a1 - a0) * (i as f64) / (steps as f64);
-                    [r * libm::cos(a), r * libm::sin(a), 0.0]
-                })
-                .collect();
-            let start = pts[0];
-            pts.push([0.0, 0.0, 0.0]);
-            pts.push(start);
-            Some(pts)
-        }
-        _ => None,
-    }
-}
-
-/// `_prim_rim_pieces` (`evaluator.py`): the EXACT rim of a planar Prim — the
-/// pieces [`prim_rim`] samples, in the prim's LOCAL frame. `None` where
-/// `prim_rim` is `None`. Same rim convention: a disc starts at angle 0, an ngon at the
-/// left end of its bottom edge, a sector at `a0`, and it closes through the centre.
-pub(crate) fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> {
-    use std::f64::consts::PI;
-    let (ux, vy) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
-    match kind {
-        "disc" => Some(vec![Piece::Arc {
-            center: [0.0, 0.0, 0.0],
-            radius: geom_param(params, "r", 0.5),
-            a0: 0.0,
-            a1: 2.0 * PI,
-            u: ux,
-            v: vy,
-        }]),
-        "quad" => {
-            let w = geom_param(params, "w", 1.0) / 2.0;
-            let h = geom_param(params, "h", 1.0) / 2.0;
-            Some(line_pieces(&[
-                [-w, -h, 0.0],
-                [w, -h, 0.0],
-                [w, h, 0.0],
-                [-w, h, 0.0],
-                [-w, -h, 0.0],
-            ]))
-        }
-        "ngon" => {
-            // a regular polygon is EXACTLY its own edges — the vertices sit on
-            // the circumcircle, so the rim is a line piece per side, not an arc.
-            let r = geom_param(params, "r", 0.5);
-            let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
-            let seg = (sides as i64).max(3) as usize;
-            Some(line_pieces(&polygon_ring(seg, r)))
-        }
-        "sector" => {
-            let r = geom_param(params, "r", 0.5);
-            let a0 = geom_param(params, "a0", 0.0);
-            let a1 = geom_param(params, "a1", 2.0 * PI);
-            let o = [0.0, 0.0, 0.0];
-            let rim = |a: f64| [r * libm::cos(a), r * libm::sin(a), 0.0];
-            Some(vec![
-                Piece::Arc {
-                    center: o,
-                    radius: r,
-                    a0,
-                    a1,
-                    u: ux,
-                    v: vy,
-                },
-                Piece::Line { a: rim(a1), b: o },
-                Piece::Line { a: o, b: rim(a0) },
-            ])
-        }
-        _ => None,
-    }
 }
 
 /// `_geo_path_pieces` (`evaluator.py`): the EXACT curve of a path-like value —
@@ -1654,76 +1600,94 @@ pub(crate) fn rail_ends(rail: Option<&Geo>, pts: &[V3]) -> crate::frame_law::End
     }
 }
 
-/// `_sweep_ribbon` (`chart.py:643`): an OPEN-profile ruled ribbon. Tries the tube
-/// chart first (a CLOSED section sweeps to a tube); an open profile falls through
-/// to the flat ruled ribbon. `E_u = total` (arc-length), `E_v = W`, `metric=true`,
-/// periodic-u if the rail closes.
+/// `_sweep_ribbon` (`chart.py`): a CLOSED section (a circle, a rect) sweeps to a tube. An OPEN
+/// profile sweeps to the flat ribbon, with the same order: `u` across the profile, `v` along the
+/// rail.
 fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, facing: &str) -> Chart {
-    let pts: Vec<V3> = match rail {
+    let pts = path_samples(rail);
+    let Some(rail) = rail.filter(|_| pts.len() >= 2) else {
+        return uncharted("sweep ribbon has a degenerate rail");
+    };
+    match sweep_tube(profile, rail, up, facing) {
+        Some(Err(why)) => return uncharted(why),
+        Some(Ok(tube)) => return tube.chart(),
+        None => {}
+    }
+    let Ribbon { at, length, width, rail } = match ribbon(rail, &pts, up, profile) {
+        Ok(strip) => strip,
+        Err(why) => return uncharted(why),
+    };
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
+        let (o, n, t, _) = at(v, u);
+        (o, n, norm(cross(t, n)), t) // the front keeps its side, so `t̂_u` turns
+    });
+    let mut ch = Chart::new(sample_fn, width, length);
+    ch.domain_v = way_round(&pts);
+    ch.rail = Some(rail);
+    ch
+}
+
+/// The strip that an open profile makes along a rail.
+struct Ribbon {
+    /// `at(s, w)` at `s` of the rail and `w` of the profile, both by length: the point, the
+    /// normal, the direction along and the direction across.
+    at: SampleFn,
+    /// The exact lengths of the rail and of the profile.
+    length: f64,
+    width: f64,
+    /// [`Chart::rail`].
+    rail: (Vec<f64>, f64),
+}
+
+fn way_round(rail: &[V3]) -> Domain {
+    if closed_loop3(rail) { Domain::Periodic } else { Domain::Bounded }
+}
+
+/// The samples of a rail.
+fn path_samples(rail: Option<&Geo>) -> Vec<V3> {
+    match rail {
         Some(Geo::Path { pts, .. }) => path_pts_to_v3(pts),
         _ => Vec::new(),
-    };
-    if pts.len() < 2 {
-        return uncharted("sweep ribbon has a degenerate rail");
     }
-    // A closed section (circle/rect) sweeps to a TUBE — chart that instead.
-    if let Some(tube) = sweep_tube_chart(profile, rail, up, facing) {
-        return tube;
-    }
-    let frames = rail_frames(rail, &pts, up);
+}
+
+/// `_ribbon`. It has no surface where the profile has no width.
+fn ribbon(rail: &Geo, pts: &[V3], up: Option<V3>, profile: Option<&Geo>) -> Result<Ribbon, &'static str> {
+    let frames = rail_frames(Some(rail), pts, up);
     let seglen: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
     // `total` is the WALK total — `at_u` steps this, sampled, deliberately.
-    let total = {
-        let s = neumaier_sum(seglen.iter().copied());
-        if s == 0.0 {
-            1.0
-        } else {
-            s
-        }
-    };
+    let total = or_one(neumaier_sum(seglen.iter().copied()));
     // `E_u` is the DENOTATION — the rail's exact arc length (spec §3.7.1).
-    let e_u = {
-        let l = exact_or_sampled_length(rail.unwrap(), &pts);
-        if l == 0.0 {
-            total
-        } else {
-            l
-        }
-    };
-    let (sec, w, exact) = open_section(profile);
-    if w < 1e-9 {
-        return uncharted(NO_WIDTH);
+    let length = exact_or_sampled_length(rail, pts);
+    let length = if length == 0.0 { total } else { length };
+    let (sec, width, exact) = open_section(profile);
+    if width < 1e-9 {
+        return Err(NO_WIDTH);
     }
     let per: Vec<f64> = sec.windows(2).map(|s| dist2(s[0], s[1])).collect();
-    let perim = match neumaier_sum(per.iter().copied()) {
-        0.0 => 1.0,
-        s => s,
-    };
-    let du = if closed_loop3(&pts) {
-        Domain::Periodic
-    } else {
-        Domain::Bounded
-    };
-    let mitre = mitred(rail.unwrap(), &pts);
+    let perim = or_one(neumaier_sum(per.iter().copied()));
+    let mitre = mitred(rail, pts);
     let mut knots = vec![0.0];
     for d in &seglen {
         knots.push(knots[knots.len() - 1] + d / total);
     }
     let last = knots.len() - 1;
     knots[last] = 1.0;
-    let (pts_c, frames_c, seglen_c) = (pts.clone(), frames, seglen);
-    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
+    let pts = pts.to_vec();
+    let at: SampleFn = std::rc::Rc::new(move |s, w| {
         // `eu` and `ev` are not unit beside a corner of the rail (`mitred`)
-        let (p, eu, ev, t) = rail_at(&pts_c, &frames_c, &seglen_c, total, &mitre, u);
-        let ([x, y], [dx, dy, _]) = open_section_at(&sec, &per, perim, exact.as_ref(), v);
+        let (p, eu, ev, t) = rail_at(&pts, &frames, &seglen, total, &mitre, s);
+        let ([x, y], [dx, dy, _]) = open_section_at(&sec, &per, perim, exact.as_ref(), w);
         let o = add(p, add(mul(eu, x), mul(ev, y)));
         let across = add(mul(unit_axis(eu), dx), mul(unit_axis(ev), dy));
         (o, norm(cross(t, across)), t, across) // normal = rail × profile
     });
-    let mut ch = Chart::new(sample_fn, e_u, w);
-    ch.domain_u = du;
-    ch.rail = Some((knots, e_u / total));
-    ch
+    Ok(Ribbon { at, length, width, rail: (knots, length / total) })
+}
+
+/// Python's `x or 1.0`.
+fn or_one(x: f64) -> f64 {
+    if x == 0.0 { 1.0 } else { x }
 }
 
 /// `(point, unit tangent)` of `path @ t` (`evaluator.py::_path_at`): exact from the pieces of
@@ -1736,7 +1700,14 @@ pub(crate) fn path_point(path: &Geo, t: f64) -> Option<(V3, V3)> {
 /// The chart of a path as a ribbon (`chart.py::rail_chart`): `sample(u, 0.5)` is
 /// `(point, up, along, left)`.
 pub(crate) fn rail_chart(rail: &Geo) -> Chart {
-    sweep_ribbon(None, Some(rail), None, "outward")
+    let pts = path_samples(Some(rail));
+    if pts.len() < 2 {
+        return uncharted("sweep ribbon has a degenerate rail");
+    }
+    let strip = ribbon(rail, &pts, None, None).unwrap_or_else(|why| unreachable!("{why}"));
+    let mut ch = Chart::new(strip.at, strip.length, strip.width);
+    ch.domain_u = way_round(&pts);
+    ch
 }
 
 /// [`norm`] of an axis that [`rail_at`] gives (`_unit`). One that is unit stays as it is, bit
@@ -1801,209 +1772,367 @@ fn rail_at(
     )
 }
 
-/// Arc-length walk around the section loop: `sec_at` (`chart.py:756`) → ((x,y), loop tangent).
-fn sec_at(sec2d: &[[f64; 2]], per: &[f64], perim: f64, n: usize, v: f64) -> ([f64; 2], V3) {
-    // Bounds-clamp only — non-finite v is refused upstream, see `rail_at`.
-    let target = v.clamp(0.0, 1.0) * perim;
-    let mut acc = 0.0;
-    for i in 0..n {
-        let d = per[i];
-        if acc + d >= target || i == n - 1 {
-            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
-            let (a, b) = (sec2d[i], sec2d[(i + 1) % n]);
-            let p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
-            let tang = norm([b[0] - a[0], b[1] - a[1], 0.0]);
-            return (p, tang);
-        }
-        acc += d;
-    }
-    (sec2d[0], [1.0, 0.0, 0.0])
+/// One side wall of a body that a closed outline makes along a rail: a sweep, an `extrude`, a
+/// `prism`. `walls[0]` is the outline that the wall follows, and the others are the rest of the
+/// outlines of the section (the bore of square tubing, or its outer wall).
+struct Tube {
+    walls: Vec<Vec<Piece>>,
+    /// −1 for the wall of a bore.
+    flip: f64,
+    /// `(P, e_u, e_v)` at each point of the rail.
+    frames: Vec<(V3, V3, V3)>,
+    rail: Vec<V3>,
+    /// The exact length of the rail.
+    length: f64,
+    /// [`mitred`] of the rail.
+    mitre: Vec<bool>,
 }
 
-/// `_sweep_tube_chart` (`chart.py:691`): the WALL of a CLOSED-section sweep (tube /
-/// torus). u along the rail (periodic if it closes), v AROUND the section loop
-/// (periodic), radial-outward normal. `metric=false`. `None` when the section is
-/// NOT a closed loop (an open profile → the caller uses the ribbon chart) or when
-/// `facing:inward` is asked of a solid (disc) section. Every `sum()` is Neumaier;
-/// `seglen`/`per` are `math.dist` (`vector_norm`).
-fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, facing: &str) -> Option<Chart> {
-    let rail_pts: Vec<V3> = match rail {
-        Some(Geo::Path { pts, .. }) => path_pts_to_v3(pts),
-        _ => Vec::new(),
-    };
-    if rail_pts.len() < 2 {
-        return None;
-    }
-    let profile = profile?;
-    let (prof_base, prof_mat) = peel_xf(profile);
-    let is_annulus = matches!(prof_base, Geo::Prim { kind, .. } if kind == "annulus");
-    let mut facing_flip = 1.0f64;
-    if facing == "inward" && !is_annulus {
-        return None; // no inner wall on a solid (disc) tube
-    }
-    let mut sec_geo: Geo;
-    let sec: Vec<V3> = if is_annulus {
-        // A hollow (annulus) section: chart the outer or inner disc wall (facing).
-        let (ro, ri) = if let Geo::Prim { params, .. } = prof_base {
-            let ro = params.get("outer").and_then(Value::as_f64).unwrap_or(0.5);
-            let ri = params
-                .get("inner")
-                .and_then(Value::as_f64)
-                .unwrap_or(ro * 0.5);
-            (ro, ri)
-        } else {
-            (0.5, 0.25)
-        };
-        let radius = if facing == "inward" { ri } else { ro };
-        facing_flip = if facing == "inward" { -1.0 } else { 1.0 };
-        let disc_params = json!({ "r": radius });
-        sec_geo = Geo::Prim { kind: "disc".to_string(), params: disc_params.clone(), x: None };
-        let local = prim_rim("disc", &disc_params).unwrap_or_default();
-        if mat_is_identity(&prof_mat) {
-            local
-        } else {
-            // the profile matrix isn't identity: wrap the synthetic disc in the
-            // same `Xf` so `geo_path_pieces` reads ITS pieces (spec §3.7.1).
-            sec_geo = Geo::Xf {
-                mat: Box::new(Geo::Mat4 { m: prof_mat.m.to_vec(), x: None }),
-                child: Some(Box::new(sec_geo)),
-                place: false,
-            };
-            local.iter().map(|p| prof_mat.xform_point(*p)).collect()
-        }
-    } else {
-        sec_geo = profile.clone();
-        geo_path_pts(profile).unwrap_or_default()
-    };
-    if !closed_loop3(&sec) {
-        return None;
-    }
-    let n = sec.len() - 1; // sec2d = sec[:-1] (drop the repeated closing point)
-    let sec2d: Vec<[f64; 2]> = sec[..n].iter().map(|p| [p[0], p[1]]).collect();
-    let cx = neumaier_sum(sec2d.iter().map(|p| p[0])) / (n as f64);
-    let cy = neumaier_sum(sec2d.iter().map(|p| p[1])) / (n as f64);
-
-    let frames = rail_frames(rail, &rail_pts, up);
-    // `seglen`/`total` are the WALK totals — `rail_at` steps this, sampled.
-    let seglen: Vec<f64> = rail_pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
-    let total = {
-        let s = neumaier_sum(seglen.iter().copied());
-        if s == 0.0 {
-            1.0
-        } else {
-            s
-        }
-    };
-    // `per`/`perim` are the WALK totals for `sec_at`, sampled likewise.
-    let per: Vec<f64> = (0..n).map(|i| dist2(sec2d[i], sec2d[(i + 1) % n])).collect();
-    let perim = {
-        let s = neumaier_sum(per.iter().copied());
-        if s == 0.0 {
-            1.0
-        } else {
-            s
-        }
-    };
-    // …while the EXTENTS are the exact curve's (spec §3.7.1).
-    let e_u = {
-        let l = exact_or_sampled_length(rail.unwrap(), &rail_pts);
-        if l == 0.0 {
-            total
-        } else {
-            l
-        }
-    };
-    let e_v = {
-        let l = exact_or_sampled_length(&sec_geo, &sec);
-        if l == 0.0 {
-            perim
-        } else {
-            l
-        }
-    };
-    let du = if closed_loop3(&rail_pts) {
-        Domain::Periodic
-    } else {
-        Domain::Bounded
-    };
-
-    let mitre = mitred(rail.unwrap(), &rail_pts);
-    let bends = crate::tube::Bends::new(
-        &frames,
-        &seglen,
-        &sec2d,
-        &per,
-        (e_u, e_v),
-        (total, perim),
-        du == Domain::Periodic,
-    );
-    let (rail_c, frames_c, seglen_c) = (rail_pts, frames, seglen);
-    let (sec2d_c, per_c) = (sec2d, per);
-    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
-        let (pp, eu, evv, t) = rail_at(&rail_c, &frames_c, &seglen_c, total, &mitre, u);
-        let (xy, tang) = sec_at(&sec2d_c, &per_c, perim, n, v);
-        let (x, y) = (xy[0], xy[1]);
-        let (dx, dy) = (tang[0], tang[1]);
-        // `eu` and `evv` are not unit beside a corner of the rail (`mitred`)
-        let o = add(pp, add(mul(eu, x), mul(evv, y)));
-        let (eu, evv) = (unit_axis(eu), unit_axis(evv));
-        let rx = (x - cx) * facing_flip; // inner wall faces the hole
-        let ry = (y - cy) * facing_flip;
-        let nrm = norm(add(mul(eu, rx), mul(evv, ry)));
-        let around = add(mul(eu, dx), mul(evv, dy)); // around the tube
-        // The normal is that of the tube, and `t` and `around` are chords of its samples.
-        // They lean by up to half a step, and a frame that leans shears the part on it.
-        let t_u = norm(sub(t, mul(nrm, dot(t, nrm))));
-        let t_v = norm(cross(nrm, t_u));
-        (o, nrm, t_u, if dot(t_v, around) > 0.0 { t_v } else { mul(t_v, -1.0) })
-    });
-    let mut ch = Chart::new(sample_fn, e_u, e_v);
-    ch.metric = false;
-    ch.metric_reason = "a swept tube is doubly-curved — use `spread`".into();
-    ch.domain_u = du;
-    ch.domain_v = Domain::Periodic;
-    ch.bends = Some(bends.into());
-    Some(ch)
+/// The facets of one wall. Node `i * (cols + 1) + k` is sample `k` of row `i`.
+pub(crate) struct Facets {
+    pub cols: usize,
+    pub at: Vec<V3>,
 }
 
-const LAW_NO_CHART: &str = "the wall of a sweep with `scale:` or `twist:` has no surface coordinates \
-                            yet: mount on an end cap, or on a frame of the rail (`rail @ s`)";
+impl Tube {
+    /// The outline of the first section, in the frame of the body, and its sample counts.
+    fn outline(&self) -> (Vec<Piece>, Vec<usize>) {
+        let (p, eu, ev) = self.frames[0];
+        let t = cross(eu, ev);
+        let mat = Mat4::of([
+            eu[0], ev[0], t[0], p[0], eu[1], ev[1], t[1], p[1], eu[2], ev[2], t[2], p[2], 0.0, 0.0, 0.0, 1.0,
+        ]);
+        let flat =
+            Mat4::of([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+        let row = curve::transform_pieces(&curve::transform_pieces(&self.walls[0], &flat), &mat);
+        (row, self.walls[0].iter().map(curve::canonical_steps).collect())
+    }
 
-/// `_tubular_on_sweep` (`chart.py:785`): the WALL of a swept tube via the `tubular`
-/// selector — a thin wrapper over the shared tube chart. An OPEN section has no
-/// tube wall → E-CAP.
-fn tubular_on_sweep(host: &Geo, facing: &str) -> Chart {
-    let (base, mat) = peel_xf(host);
-    let (profile, rail, up) = match base {
-        Geo::Sweep { law, .. } if !law.is_empty() => return uncharted(LAW_NO_CHART),
-        Geo::Sweep { profile, rail, up, .. } if rail.is_some() => (profile.as_deref(), rail.as_deref(), *up),
-        _ => {
-            return uncharted(
-                "`tubular` needs a swept tube (a closed section swept along a rail)",
-            )
-        }
-    };
-    match sweep_tube_chart(profile, rail, up, facing) {
-        Some(ch) => {
-            if mat_is_identity(&mat) {
-                ch
-            } else {
-                ch.transformed(mat)
+    fn grid(&self, k: usize) -> Facets {
+        let sec = curve::sample_pieces(&self.walls[k]);
+        let node = |&(p, eu, ev): &(V3, V3, V3), q: &V3| add(p, add(mul(eu, q[0]), mul(ev, q[1])));
+        let at = self.frames.iter().flat_map(|f| sec.iter().map(move |q| node(f, q))).collect();
+        Facets { cols: sec.len() - 1, at }
+    }
+
+    /// `u` ROUND the outline (periodic, by arc length from its start), `v` ALONG the rail
+    /// (periodic when the rail closes: a torus), and the normal away from the material. The
+    /// section rides the frames of the realizer, so the chart is on the realized mesh.
+    fn chart(self) -> Chart {
+        let Tube { mut walls, flip, frames, rail, length, mitre } = self;
+        let row = walls.swap_remove(0);
+        let steps: Vec<usize> = row.iter().map(curve::canonical_steps).collect();
+        let sec = curve::sample_pieces(&row);
+        let n = sec.len() - 1;
+        let sec2d: Vec<[f64; 2]> = sec[..n].iter().map(|p| [p[0], p[1]]).collect();
+        // each step of the samples: its piece, its place in the piece, and the steps of the piece
+        let at: Vec<(usize, usize, usize)> =
+            steps.iter().enumerate().flat_map(|(j, &c)| (0..c).map(move |m| (j, m, c))).collect();
+        let area = neumaier_sum((0..n).map(|i| {
+            let (a, b) = (sec2d[(i + n - 1) % n], sec2d[i]);
+            a[0] * b[1] - b[0] * a[1]
+        }));
+        let out = if area >= 0.0 { flip } else { -flip }; // the outside of the outline
+        // the WALK totals, of the samples
+        let seglen: Vec<f64> = rail.windows(2).map(|w| dist3(w[0], w[1])).collect();
+        let total = or_one(neumaier_sum(seglen.iter().copied()));
+        let per: Vec<f64> = (0..n).map(|i| dist2(sec2d[i], sec2d[(i + 1) % n])).collect();
+        let perim = or_one(neumaier_sum(per.iter().copied()));
+        // the EXTENTS are the exact curve's (spec §3.7.1)
+        let round = curve::path_length(Some((row.clone(), Mat4::IDENT))).filter(|&l| l != 0.0);
+        let e_u = round.unwrap_or(perim);
+        let e_v = if length == 0.0 { total } else { length };
+        let closed = closed_loop3(&rail);
+        let bends = crate::tube::Bends::new(
+            &frames,
+            &seglen,
+            &sec2d,
+            &per,
+            (e_v, e_u),
+            (total, perim),
+            closed,
+        );
+        // the point of the outline at `u`, and the exact direction of its piece there
+        let sec_at = move |u: f64| -> ([f64; 2], V3) {
+            let target = u.clamp(0.0, 1.0) * perim;
+            let mut acc = 0.0;
+            for i in 0..n {
+                let d = per[i];
+                if acc + d >= target || i == n - 1 {
+                    let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
+                    let (a, b) = (sec2d[i], sec2d[(i + 1) % n]);
+                    let (j, m, c) = at[i];
+                    let way = curve::piece_deriv(&row[j], (m as f64 + f) / c as f64);
+                    let p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+                    return (p, norm([way[0], way[1], 0.0]));
+                }
+                acc += d;
             }
-        }
-        None => {
-            let extra = if facing == "inward" {
-                " `facing:inward` additionally needs a HOLLOW (annulus) section — a solid \
-                 (disc) tube has no inner wall."
-            } else {
-                ""
-            };
-            uncharted(format!(
-                "`tubular` needs a CLOSED section (a tube); an OPEN section sweeps to a \
-                 ribbon — mount on that ribbon directly.{extra}"
-            ))
-        }
+            (sec2d[0], [1.0, 0.0, 0.0])
+        };
+        let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
+            let (p, eu, ev, t) = rail_at(&rail, &frames, &seglen, total, &mitre, v);
+            let ([x, y], [dx, dy, _]) = sec_at(u);
+            // `eu` and `ev` are not unit beside a corner of the rail (`mitred`)
+            let o = add(p, add(mul(eu, x), mul(ev, y)));
+            let (eu, ev) = (unit_axis(eu), unit_axis(ev));
+            let nrm = norm(add(mul(eu, dy * out), mul(ev, -dx * out)));
+            // `t` is a chord of the samples of the rail. It leans by up to half a step, and a
+            // frame that leans shears the part on it.
+            let t_v = norm(sub(t, mul(nrm, dot(t, nrm))));
+            (o, nrm, norm(cross(t_v, nrm)), t_v)
+        });
+        let mut ch = Chart::new(sample_fn, e_u, e_v);
+        ch.metric = false;
+        ch.metric_reason = "a swept tube is doubly-curved — use `spread`".into();
+        ch.domain_u = Domain::Periodic;
+        ch.domain_v = if closed { Domain::Periodic } else { Domain::Bounded };
+        ch.bends = Some(bends.into());
+        ch
     }
+}
+
+/// `_walls`: the outlines of the section `region`, with the one that `facing:` asks for in front,
+/// and the side of the material.
+fn section_walls(region: &Geo, facing: &str, what: &str) -> Result<(Vec<Vec<Piece>>, f64), String> {
+    let (outer, mut holes) = loft::outlines(region).map_err(|why| {
+        format!("the section of this {what} {why}, so its sides have no coordinates")
+    })?;
+    if facing != "inward" {
+        holes.insert(0, outer);
+        return Ok((holes, 1.0));
+    }
+    match holes.len() {
+        0 => Err(format!(
+            "`facing: inward` needs a HOLLOW section, and the section of this {what} has no hole: it has \
+             only an outer wall"
+        )),
+        1 => Ok((vec![holes.remove(0), outer], -1.0)),
+        n => Err(format!(
+            "the section of this {what} has {n} holes, so `facing: inward` names no one wall"
+        )),
+    }
+}
+
+/// `_sweep_tube`: the [`Tube`] of a sweep with a CLOSED section. `None` for an OPEN profile, which
+/// sweeps to a ribbon.
+fn sweep_tube(
+    profile: Option<&Geo>,
+    rail: &Geo,
+    up: Option<V3>,
+    facing: &str,
+) -> Option<Result<Tube, String>> {
+    let (pts, profile) = (path_samples(Some(rail)), profile?);
+    let open = || !closed_loop3(&geo_path_pts(profile).unwrap_or_default());
+    if pts.len() < 2 || matches!(peel_xf(profile).0, Geo::Path { .. }) && open() {
+        return None;
+    }
+    Some(section_walls(profile, facing, "sweep").map(|(walls, flip)| Tube {
+        walls,
+        flip,
+        frames: rail_frames(Some(rail), &pts, up),
+        length: exact_or_sampled_length(rail, &pts),
+        mitre: mitred(rail, &pts),
+        rail: pts,
+    }))
+}
+
+/// `_straight_tube`: the [`Tube`] of an `extrude` or a `prism`, its section along a straight rail.
+fn straight_tube(base: &Geo, facing: &str) -> Result<Tube, String> {
+    let (region, h, what, n) = match base {
+        Geo::Extrude { profile: Some(p), height, .. } => {
+            let end = extrude_end_cap(Some(p), *height, "end").ok_or(
+                "the section of this extrude has no measured extent, so its sides have no coordinates",
+            )?;
+            ((**p).clone(), *height, "extrude", end.sample(0.5, 0.5).1)
+        }
+        Geo::Prim { params, .. } => {
+            let section = json!({ "sides": params["sides"], "r": params["r"] });
+            let ngon = Geo::Prim { kind: "ngon".into(), params: section, x: None };
+            (ngon, geom_param(params, "h", 1.0), "prism", [0.0, 0.0, 1.0])
+        }
+        _ => return Err("this body has no section".into()),
+    };
+    let (mut walls, flip) = section_walls(&region, facing, what)?;
+    let x = if n[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+    let eu = norm(sub(x, mul(n, dot(x, n))));
+    let ev = cross(n, eu);
+    let p = if what == "prism" {
+        [0.0, 0.0, geo_centroid(base)[2] - h / 2.0]
+    } else {
+        let p = mul(n, dot(n, curve::sample_pieces(&walls[0])[0]));
+        let into = Mat4::of([
+            eu[0], eu[1], eu[2], 0.0, ev[0], ev[1], ev[2], 0.0, n[0], n[1], n[2], 0.0, 0.0, 0.0, 0.0, 1.0,
+        ]);
+        walls = walls.iter().map(|w| curve::transform_pieces(w, &into)).collect();
+        p
+    };
+    let rail = vec![p, add(p, mul(n, h))];
+    Ok(Tube { walls, flip, frames: rail.iter().map(|&p| (p, eu, ev)).collect(), rail, length: h, mitre: vec![false] })
+}
+
+pub const LAW_NO_CHART: &str = "a mark, one side or a place on the sides of a sweep with `scale:` or `twist:` is not \
+                                implemented yet. A `finish` of all the sides works. Put a part on an end cap, or on a \
+                                frame of the rail (`rail @ s`)";
+
+/// What [`side_wall`] finds.
+enum Sides<'a> {
+    Tube(Tube),
+    Loft(&'a Geo),
+    /// The wall of a round primitive: the head of its own selector, and its chart.
+    Round(&'static str, Box<Chart>),
+}
+
+const ONE_SIDE: &str =
+    "this body has no corner round it, so it has ONE side all round. Leave out `direction:`";
+
+/// `side_wall`: the sides of a body that an outline makes along a way, with no end cap, and the
+/// transform above them (op-sem §3.8).
+fn side_wall<'a>(host: &'a Geo, facing: &str, way: Option<V3>) -> Result<(Sides<'a>, Mat4), String> {
+    let (base, mat) = peel_xf(host);
+    match base {
+        Geo::Sweep { law, .. } if !law.is_empty() => return Err(LAW_NO_CHART.into()),
+        Geo::Sweep { profile, rail: Some(rail), up, .. } => {
+            return match sweep_tube(profile.as_deref(), rail, *up, facing) {
+                None => Err("`tubular` needs a CLOSED section. An OPEN section sweeps to a ribbon: mount \
+                             on that ribbon directly"
+                    .into()),
+                Some(tube) => Ok((Sides::Tube(tube?), mat)),
+            };
+        }
+        Geo::LoftN { .. } | Geo::Loft { .. } => {
+            let solid = match base {
+                Geo::LoftN { sections, .. } => loft::capped(sections),
+                Geo::Loft { a: Some(a), b: Some(b), .. } => loft::capped(&[(**a).clone(), (**b).clone()]),
+                _ => false,
+            };
+            if !solid {
+                return Err("this `loft` joins outlines, so it is a surface already: mount on the loft \
+                            itself, without `tubular`"
+                    .into());
+            }
+            if facing == "inward" {
+                return Err(
+                    "`facing: inward` needs a HOLLOW section, and a loft has only an outer wall".into()
+                );
+            }
+            return Ok((Sides::Loft(base), mat));
+        }
+        _ => {}
+    }
+    if let Some((shape, ch)) = round_wall(host, base, facing) {
+        return match way {
+            _ if !ch.charted => Err(ch.reason),
+            Some(_) => Err(ONE_SIDE.into()),
+            None => Ok((Sides::Round(shape, Box::new(ch)), Mat4::IDENT)),
+        };
+    }
+    let prism = matches!(base, Geo::Prim { kind, .. } if kind == "prism");
+    if prism || matches!(base, Geo::Extrude { profile: Some(p), .. } if loft::is_region(p)) {
+        return Ok((Sides::Tube(straight_tube(base, facing)?), mat));
+    }
+    let say = match base {
+        Geo::Prim { kind, .. } if kind == "sphere" => "; for this body write `spherical on` it",
+        Geo::Prim { kind, .. } if kind == "box" => {
+            "; for this body write `planar(normal: …) on` it, which names one flat side"
+        }
+        _ => "",
+    };
+    Err(format!(
+        "`tubular` needs a body that ONE outline makes along a way: a `sweep`, a `loft`, an `extrude`, a \
+         `cyl`, a `cone` or a `prism`{say}"
+    ))
+}
+
+/// `_round_wall`: the wall of a `cyl` or a `cone`, also as the `extrude` of a round section or under
+/// a `shell`.
+fn round_wall(host: &Geo, base: &Geo, facing: &str) -> Option<(&'static str, Chart)> {
+    let under = match base {
+        Geo::Shell { child: Some(c), .. } => peel_xf(c).0,
+        _ => base,
+    };
+    let disc = |p: &Geo| matches!(p, Geo::Prim { kind, .. } if kind == "disc" || kind == "annulus");
+    match under {
+        Geo::Prim { kind, .. } if kind == "cone" => Some(("conical", conical_on_solid(host, facing))),
+        Geo::Prim { kind, .. } if kind == "cyl" => {
+            Some(("cylindrical", cylindrical_on_solid(host, facing)))
+        }
+        Geo::Extrude { profile: Some(p), .. } if disc(p) => {
+            Some(("cylindrical", cylindrical_on_solid(host, facing)))
+        }
+        _ => None,
+    }
+}
+
+/// The side toward `way` of the outline of the first section.
+fn side_of(what: &Sides, way: V3) -> Result<loft::Side, String> {
+    let (row, steps) = match what {
+        Sides::Tube(tube) => tube.outline(),
+        Sides::Loft(base) => loft::wall_outline(base).ok_or("this loft has no outline")?,
+        Sides::Round(..) => return Err(ONE_SIDE.into()),
+    };
+    loft::side_toward(&row, &steps, way).map_err(String::from)
+}
+
+/// `tubular_on_solid`: the chart of `tubular on s`. With `direction:`, of the one side that a ray
+/// from the middle of the first section meets; `u` and `v` then run over that side alone.
+fn tubular_on_solid(host: &Geo, facing: &str, way: Option<V3>) -> Chart {
+    let chart = || -> Result<Chart, String> {
+        let (what, mat) = side_wall(host, facing, way)?;
+        let side = way.map(|way| side_of(&what, way));
+        let mut ch = match what {
+            Sides::Round(_, ch) => return Ok(*ch),
+            Sides::Tube(tube) => tube.chart(),
+            Sides::Loft(base) => {
+                let mut ch = surface_chart(base);
+                if ch.charted {
+                    let (base, e_u) = (base.clone(), ch.e_u);
+                    ch.net = Some(crate::net::Lazy::new(move || loft_wall(&base, e_u)));
+                }
+                ch
+            }
+        };
+        if !ch.charted {
+            return Ok(ch);
+        }
+        if let Some(side) = side {
+            let side = side?;
+            ch = subrange(ch, side.u.0, side.u.1, 0.0, 1.0);
+        }
+        Ok(if mat_is_identity(&mat) { ch } else { ch.transformed(mat) })
+    };
+    chart().unwrap_or_else(uncharted)
+}
+
+/// What a finish of `tubular on s` reads beside the planes of the end caps.
+pub(crate) enum SideRegion {
+    /// The region of the selector of this name, for a round primitive.
+    Round(&'static str),
+    /// The facets of each wall with the named one first, and the columns of the side toward `way`.
+    Walls(Vec<Facets>, Option<(i64, i64)>),
+}
+
+/// `tubular_region`, with the refusals of [`tubular_on_solid`]. It has no walls where the named wall
+/// is all of the body between its caps.
+pub(crate) fn tubular_region(host: &Geo, facing: &str, way: Option<V3>) -> Result<SideRegion, String> {
+    let ch = tubular_on_solid(host, facing, way);
+    if !ch.charted {
+        return Err(ch.reason);
+    }
+    let (what, mat) = side_wall(host, facing, way)?;
+    let side = way.map(|way| side_of(&what, way)).transpose()?;
+    let mut walls = match &what {
+        Sides::Round(shape, _) => return Ok(SideRegion::Round(shape)),
+        Sides::Tube(tube) => (0..tube.walls.len()).map(|k| tube.grid(k)).collect(),
+        Sides::Loft(base) => vec![loft_grid(base)],
+    };
+    if way.is_none() && walls.len() == 1 {
+        walls.clear();
+    }
+    for p in walls.iter_mut().flat_map(|w| &mut w.at) {
+        *p = mat.xform_point(*p);
+    }
+    Ok(SideRegion::Walls(walls, side.map(|s| s.k)))
 }
 
 // --------------------------------------------------------------------------- //
@@ -2045,7 +2174,7 @@ fn meridian_outline(prof: &Geo) -> Vec<[f64; 2]> {
 /// outline, such as a region with a hole. The profile lies in a half-plane of the Z axis,
 /// so the least and the largest |x| and |y| belong to the least and the largest radius.
 fn meridian_box(prof: &Geo) -> Vec<[f64; 2]> {
-    let Some((lo, hi)) = geom::geo_aabb(prof) else { return Vec::new() };
+    let Some((lo, hi)) = extent::place_box(prof) else { return Vec::new() };
     let near = |i: usize| if lo[i] <= 0.0 && hi[i] >= 0.0 { 0.0 } else { lo[i].abs().min(hi[i].abs()) };
     let far = |i: usize| lo[i].abs().max(hi[i].abs());
     vec![[hypot2(near(0), near(1)), lo[2]], [hypot2(far(0), far(1)), hi[2]]]
@@ -2060,7 +2189,7 @@ fn meridian_pts(prof: &Geo) -> Vec<[f64; 2]> {
     if !pts.is_empty() {
         return pts;
     }
-    if let Some((lo, hi)) = geom::geo_aabb(prof) {
+    if let Some((lo, hi)) = extent::place_box(prof) {
         let r = lo[0].abs().max(hi[0].abs());
         return vec![[r, lo[2]], [r, hi[2]]];
     }
@@ -2222,7 +2351,18 @@ fn loft_ribbon(a: Option<&Geo>, b: Option<&Geo>) -> Chart {
         let o = lerp_dir(pa, pb, v);
         let (a1, b1) = walk.at((u + 1e-3).min(1.0));
         let (a0, b0) = walk.at((u - 1e-3).max(0.0));
-        let t_u = norm(sub(lerp_dir(a1, b1, v), lerp_dir(a0, b0, v)));
+        let (mut past, mut back) = (lerp_dir(a1, b1, v), lerp_dir(a0, b0, v));
+        let at = |u: f64| {
+            let (a, b) = walk.at(u);
+            lerp_dir(a, b, v)
+        };
+        let (e, f) = (sub(past, at(u + 1e-3 - 1e-7)), sub(at(u - 1e-3 + 1e-7), back));
+        let inside = (1e-3..=1.0 - 1e-3).contains(&u);
+        if inside && dot(e, f) < 0.98 * (dot(e, e) * dot(f, f)).sqrt() {
+            // near a corner of the profile: the tangent is the one of its own side
+            (past, back) = (at(u + 1e-7), at(u - 1e-7));
+        }
+        let t_u = norm(sub(past, back));
         let t_v = norm(sub(pb, pa));
         let n = norm(cross(t_u, t_v));
         (o, n, t_u, t_v)
@@ -2266,6 +2406,42 @@ fn loft_through(sections: &[Geo], curves: &[Vec<Piece>], ruled: bool) -> Chart {
     ch
 }
 
+/// `_loft_columns`: the `u` of each column of the facets of a solid loft.
+fn loft_columns(base: &Geo) -> Vec<f64> {
+    let (row, steps) = loft::wall_outline(base).unwrap_or_default();
+    let pts = loft::outline_samples(&row, &steps);
+    let lens: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
+    let total = neumaier_sum(lens.iter().copied());
+    let (mut us, mut acc) = (vec![0.0], 0.0);
+    for d in &lens {
+        acc += d;
+        us.push(acc / total);
+    }
+    us
+}
+
+/// `_loft_wall`: the facets of a solid loft with their measures, for a mark on them.
+fn loft_wall(base: &Geo, e_u: f64) -> crate::net::Wall {
+    let grid = loft_grid(base);
+    let round = || crate::vecnorm::sum(grid.at[..=grid.cols].windows(2).map(|p| dist3(p[0], p[1])));
+    let e_u = if e_u == 0.0 { round() } else { e_u };
+    let diagonal = if matches!(base, Geo::LoftN { .. }) { 1 } else { -1 };
+    crate::net::Wall::new(grid.cols, grid.at, loft_columns(base), e_u, diagonal)
+}
+
+/// `_loft_grid`: the facets of the wall of a solid loft.
+fn loft_grid(base: &Geo) -> Facets {
+    let (ch, mut us) = (surface_chart(base), loft_columns(base));
+    let rows = match base {
+        Geo::LoftN { curves, ruled, .. } => (curves.len() - 1) * if *ruled { 1 } else { loft::STEPS },
+        _ => 1,
+    };
+    let n = us.len() - 1;
+    us[n] = 0.0; // the seam
+    let row = |i: usize| us.iter().map(move |&u| (u, i as f64 / rows as f64));
+    Facets { cols: n, at: (0..=rows).flat_map(row).map(|(u, v)| ch.sample(u, v).0).collect() }
+}
+
 // --------------------------------------------------------------------------- //
 //  Cap family + planar-cut (faces) charts — Phase 2 Slice 5c                   //
 // --------------------------------------------------------------------------- //
@@ -2306,7 +2482,7 @@ fn profile_extent(prof: &Geo) -> Option<(f64, f64)> {
     if pch.charted && (pch.e_u != 0.0 || pch.e_v != 0.0) {
         return Some((pch.e_u, pch.e_v));
     }
-    let (lo, hi) = geom::geo_aabb(prof)?;
+    let (lo, hi) = extent::place_box(prof)?;
     let mut spans = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
     // sorted(..., reverse=True): the two broad axes (the profile is ~flat in the 3rd)
     spans.sort_by(|a, b| b.partial_cmp(a).unwrap());
@@ -2778,7 +2954,10 @@ pub fn surface_chart_facing(geo: &Geo, facing: &str) -> Chart {
                     "`caps` names BOTH end caps — mount a single seat with \
                      `cap on X at:start|end`; `caps` is for finishing both ends at once",
                 ),
-                "tubular" => tubular_on_sweep(host, facing_of(params, facing)),
+                "tubular" => {
+                    let way = params.get("direction").and_then(v3_of);
+                    tubular_on_solid(host, facing_of(params, facing), way)
+                }
                 other => uncharted(format!("unknown surface selector {other}")),
             }
         }
@@ -2987,11 +3166,11 @@ mod piece_coherence {
     /// that sampling: the mount was up to 23 degrees off.
     #[test]
     fn a_mount_on_a_closed_tube_is_on_the_exact_wall() {
-        use super::{dot, mul, sub, sweep_tube_chart, Chart};
+        use super::{dot, mul, sub, sweep_tube, Chart};
         let bar = path("quad(0.12, 0.12)");
-        let wall = |rail: &str| sweep_tube_chart(Some(&bar), Some(&path(rail)), None, "outward").unwrap();
-        let check = |ch: &Chart, u: f64, [p, x, y]: [V3; 3], deg: f64, mm: f64| {
-            for (v, n) in [(0.125, mul(y, -1.0)), (0.375, x), (0.625, y), (0.875, mul(x, -1.0))] {
+        let wall = |rail: &str| sweep_tube(Some(&bar), &path(rail), None, "outward").unwrap().unwrap().chart();
+        let check = |ch: &Chart, v: f64, [p, x, y]: [V3; 3], deg: f64, mm: f64| {
+            for (u, n) in [(0.125, mul(y, -1.0)), (0.375, x), (0.625, y), (0.875, mul(x, -1.0))] {
                 let f = ch.sample(u, v);
                 let off = dot(f.1, n).clamp(-1.0, 1.0).acos().to_degrees();
                 let high = 1000.0 * (dot(sub(f.0, p), n) - 0.06).abs();
@@ -3267,7 +3446,7 @@ mod planar_on_lathe_and_loft_tests {
         use crate::tube::Bends;
         let (big, r) = (0.6, 0.15);
         let turn = |k: usize| TAU * k as f64 / 192.0;
-        // `v` runs against `n̂ × t̂_u` for `way` = −1
+        // the chart is right-handed for `way` = −1 alone
         for way in [1.0, -1.0] {
             let frames: Vec<_> = (0..=192)
                 .map(turn)
@@ -3277,16 +3456,16 @@ mod planar_on_lathe_and_loft_tests {
             let (seg, per) = (vec![turn(1) * big; 192], vec![turn(1) * r; 192]);
             let e = (TAU * big, TAU * r);
             let ring: SampleFn = std::rc::Rc::new(move |u, v| {
-                let (a, b) = (TAU * u, TAU * v);
+                let (a, b) = (TAU * v, TAU * u);
                 let (out, up) = (b.cos(), way * b.sin());
                 let n = [out * a.cos(), out * a.sin(), up];
-                let tv = [-b.sin() * a.cos(), -b.sin() * a.sin(), way * b.cos()];
-                (add([big * a.cos(), big * a.sin(), 0.0], mul(n, r)), n, [-a.sin(), a.cos(), 0.0], tv)
+                let tu = [-b.sin() * a.cos(), -b.sin() * a.sin(), way * b.cos()];
+                (add([big * a.cos(), big * a.sin(), 0.0], mul(n, r)), n, tu, [-a.sin(), a.cos(), 0.0])
             });
             for pose in [Mat4::ident(), crate::eval::align_z([0.6, 0.64, 0.48]), Mat4::scale([-1.0, 1.0, 1.0])] {
-                let mut ch = Chart::new(ring.clone(), e.0, e.1);
+                let mut ch = Chart::new(ring.clone(), e.1, e.0);
                 ch.bends = Some(Bends::new(&frames, &seg, &sec, &per, e, e, true).into());
-                let st = Sticker::new(&ch.transformed(pose), 0.3, 0.2).unwrap();
+                let st = Sticker::new(&ch.transformed(pose), 0.2, 0.3).unwrap();
                 let (at, d) = (|x, y| st.sample(x, y).0, 1e-3);
                 let (_, n, x, y) = st.sample(0.0, 0.0);
                 assert!(dot(norm(sub(at(d, 0.0), at(-d, 0.0))), x) > 0.999);

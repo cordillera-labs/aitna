@@ -123,10 +123,14 @@ ran, also with findings. It ends with 1 for a file that `aitna check` refuses.
 
 const MEASURE: &str = r#"Print where each part of a model is: its box in the world, what moves it, and where it sits.
 
-usage: aitna measure [--part NAME]... [--loadout NAME] [--params JSON] [--json] <file.aitna>
+usage: aitna measure [--part NAME]... [--from NAME --to NAME] [--loadout NAME] [--params JSON]
+                     [--json] <file.aitna>
 
   --part NAME     only this part. NAME is a part (`flag`), an instance with all its parts (`arm`),
                   or a part of an instance (`arm.tip`). Give it again for more parts.
+  --from NAME --to NAME
+                  how far these two parts are from each other: the distance between their
+                  surfaces and the two nearest points, or how deep they are in each other
   --params JSON   measure at these values. A name is a param of the shape, or the free value of
                   a joint (`t`, or `arm.t` in an instance). With no value, it is the model at rest.
   --json          one JSON object, for a program
@@ -134,6 +138,7 @@ usage: aitna measure [--part NAME]... [--loadout NAME] [--params JSON] [--json] 
 examples:
   aitna measure rig.aitna
   aitna measure rig.aitna --part arm.tip
+  aitna measure rig.aitna --from flag --to arm.tip
   aitna measure rig.aitna --params '{"lift": 0.2, "arm.t": 1.5}'
 
 The first table has a row for each part:
@@ -147,7 +152,8 @@ The second table has a row for each `attach`, and for each joint that places a p
 It leaves out the statements inside an instance.
 
 All lengths are in metres. The boxes come from the mesh, so a round part is a little smaller
-here than its exact shape. The points of the second table are exact.
+here than its exact shape, and the distance between two round parts a little greater. The points
+of the second table are exact.
 "#;
 
 const EXPORT_GLB: &str = r#"Write a GLB file (glTF 2.0) with the form, the materials and the animation.

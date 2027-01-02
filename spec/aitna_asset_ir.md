@@ -193,8 +193,12 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     an even number of sides are turned by half a side. An older SOURCE turns too: `|> rotz(pi / n)` on
     a polygon with an even number of sides gives its old look.
   - **A decal of any flat shape.** A mark of a decal can have the kind `region` ("The marks of a
-    decal" below), and a mark on a cone, a sphere or a swept tube has the key `sticker` or `cells`.
+    decal" below), and a mark on a cone, a sphere or the sides of a body has the key `sticker` or `cells`.
     An 8.x reader draws the first as a rectangle, and the others flat.
+  - **The order of `(u, v)` on a swept tube and on a ribbon.** `u` goes round or across the profile and `v` along the
+    rail (op-sem §3.8). The nodes do not change, and the wire has the placed frames, so a reader has nothing to do. An
+    older SOURCE puts its copies and seats in another place, turned by a quarter, with no message: exchange the two numbers of
+    `@`, `at:` and `spread:` there, turn the copy back with `|> rotz(90°)`, and write `grid(rows: n, cols: 1, …)` for a `linear` along the rail.
   - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
     that are not unit or not perpendicular, as in the `curves` of a `LoftN`:
     `p(θ) = center + radius·(cos θ·u + sin θ·v)` holds. The speed along such an `Arc` is not
@@ -367,8 +371,14 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   | `loops` | on a `region` only (wire 9.0): the outline, a list of closed loops of `[x, y]` in the frame of the footprint. A point is in the mark when a ray from it crosses the loops an ODD number of times, so a hole is one more loop and the direction of a loop has no meaning |
   | `radius` | on a cylinder wall only: the signed radius, so that the axis goes through `o − n·radius`. It is negative on the wall of a bore |
   | `sticker` | on a cone and a sphere only (wire 9.0): `{"o", "n", "x", "y", "at"}` and one of `"sphere": R` or `"cone": [r, dr, h]`. `o`, `n`, `x`, `y` are the frame at the ANCHOR, `at` is `[x, y, θ]`, the place and the turn of the footprint in the plane of the sticker, and `r` is the radius at the anchor. The map is in op-sem §3.9 |
-  | `cells` | on a swept tube only (wire 9.0): the part of the mesh below the mark. `s` and `w` are its lines, in metres along the rail and round the section. For each node, `w` first, `at` is its point and `xy` its place in the plane of the sticker. `turn` is `[length of a closed rail or 0, length round]`, `box` the footprint `[s, s, w, w]`, and `place` its `[x, y, θ]` in that plane. A reader interpolates `xy` over a cell |
+  | `cells` | on `tubular on` a swept, lofted or extruded body only (wire 9.0): the part of the mesh below the mark. `s` and `w` are its lines, in metres along the rail and round the section. For each node, `w` first, `at` is its point and `xy` its place in the plane of the sticker. `turn` is `[length of a closed rail or 0, length round]`, `box` the footprint `[s, s, w, w]`, and `place` its `[x, y, θ]` in that plane. A reader interpolates `xy` over a cell. With the key `diagonal`, which a loft has, `xy` is linear on each of two triangles: `1` divides a cell from its first node to the node opposite it, and `−1` the other way |
   | `ztol` | the largest distance of the face from the plane of `o`, for a reader that selects the triangles under a mark |
+
+  The selector of `tubular on` a body is `{"kind": "tubular", "caps", "facing", "rail"}` and can have two more keys.
+  `caps` holds the planes of the ends, as `[point, normal]`. `walls` is a list of walls, the selected one first, each `{"cols": n, "at": […]}`:
+  the facets, `n + 1` points to a row, a row for each section. `side: [k₀, k₁]` is the range of columns of one side, and
+  `k₁` can be more than `n`, past the start of the outline. A reader paints the triangles that lie on the selected facets.
+  `rail` is the line of a round pipe, and `null` on another body.
 
   A reader paints the mark where the signed distance to the outline is above 0, in the plane of
   the development (op-sem §3.9). It must not read a mark at the corners of a triangle: one

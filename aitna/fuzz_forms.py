@@ -253,6 +253,23 @@ def walls(r):
 
 
 @form
+def sides(r):
+    """All the sides of a body that an outline makes along a way, and the one toward `direction:`."""
+    w, h = S.lit(r, 0.3, 0.5), S.lit(r, 0.15, 0.25)
+    rail = r.choice(["segment((0, 0, 0), (0, 0, 1))", "arc((0, 0, 0), 0.8, 0°, 60°)"])
+    host = turn(r, [
+        f"sweep(quad({w}, {h})) along {rail}", f"quad({w}, {h}) |> round(0.03) |> extrude(0.8)",
+        f"loft(quad({w}, {h}), quad({h}, {h}) |> move((0, 0, 0.8)))", "prism(6, 0.3, 0.8)",
+        f"(quad({w}, {h}) ∖ quad(0.2, 0.08)) |> extrude(0.8)",
+        f"loft([quad({w}, {h}), ngon(4, 0.2) |> rotz(45°) |> move((0, 0, 0.4)), quad({h}, {h}) |> move((0, 0, 0.8))])"])
+    way = r.choice(["(1, 0.1, 0)", "(-1, 0.1, 0)", "(0.1, 1, 0.1)", "(0.1, -1, 0)"])
+    return [], [f"part sid_h = ({host}) |> move((0, 0, 5))",
+                f"finish (tubular(direction: {way}) on sid_h) with: {S.paint(r)}",
+                f"part sid_m = grid(rows: 3, cols: 2) on (tubular(direction: {way}) on sid_h) of {{ sphere(0.02) }}",
+                "part sid_w = linear(count: 5) on (tubular on sid_h) of { sphere(0.02) }"]
+
+
+@form
 def reflected(r):
     """`mirror` about a plane that is not through the origin, or turned."""
     plane = r.choice([f"normal: ({S.lit(r, 0.2, 1)}, {S.lit(r, -1, 1)}, 0)", f"axis: {r.choice('xyz')}"])
@@ -412,6 +429,18 @@ def substances(r):
     return [], [f"let sbs_core: Material = material(base_colour: (0.5, 0.3, 0.2), density: {r.randint(400, 8000)})",
                 f"part sbs_a = {S.solid(r, 1)} |> {_far(r)}",
                 f"finish sbs_a with: material(base_colour: (0.3, 0.5, 0.7), {kind}){core}"]
+
+
+@form
+def fitted(r):
+    """The box of a shape, as geometry, as a host, and with one of its edges. The shapes have an exact box."""
+    whole = turn(r, [S.prim(r), f"({S.edged(r)} ∪ {S.prim(r)})", f"group([{S.prim(r)}, {S.edged(r)}])",
+                     f"linear({r.randint(2, 4)}, (0.6, 0, 0)) of {{ {S.prim(r)} }}", "(cube(1) ∖ cyl(0.2, 2))"])
+    return [], [f"let fit_a = {whole} |> {_far(r)}", "let fit_box: Solid = bounds(fit_a)",
+                "let fit_top: Surface = planar(normal: (0, 0, 1)) on fit_box",
+                "let fit_side: Surface = planar(normal: (1, 0, 0)) on fit_box",
+                "part fit_b = fit_box", "part fit_c = cyl(0.05, 0.2)", "attach fit_c to:(fit_top @ center)",
+                "part fit_d = sweep(disc(0.01)) along ((∂ fit_top) ∩ (∂ fit_side))"]
 
 
 @form

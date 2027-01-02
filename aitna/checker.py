@@ -5391,6 +5391,21 @@ class Checker:
                 return None
         return None
 
+    def _section_height(self, e):
+        """The z of a flat shape that lies parallel to the XY plane, when the source shows it as a
+        constant. None for each other expression: the build decides there."""
+        if isinstance(e, A.Call):
+            return 0.0 if e.head in self._FLAT_PRIMS else None
+        if not isinstance(e, A.Pipe) or not isinstance(e.right, A.Call):
+            return None
+        z, step = self._section_height(e.left), e.right
+        if z is None or step.named or len(step.pos) != 1:
+            return None
+        if step.head == "move" and isinstance(step.pos[0], A.VecLit) and len(step.pos[0].items) == 3:
+            up = self._const(step.pos[0].items[2])
+            return None if up is None else z + up
+        return z if step.head in ("rotz", "round") else None
+
     def check_fn(self, st: A.FnStmt):
         if _fn_defaults.is_variant(st.name):        # the check of its `fn` counts
             return
@@ -6596,7 +6611,7 @@ class Checker:
         # `double_sided front:X back:Y` INTRODUCES X/Y as side-handle names; those
         # A.Names are binding sites, not references, so they aren't out-edges (the
         # `surface X = part.front` bindings legitimately point back at the part).
-        graph = {n: (self._names_in(e) & set(binds)) - set(self._double_sided_names(e))
+        graph = {n: (refgraph.free_names(e) & set(binds)) - set(self._double_sided_names(e))
                  for n, e in binds.items()}
         WHITE, GRAY, BLACK = 0, 1, 2
         color = {n: WHITE for n in graph}
@@ -9192,8 +9207,9 @@ class Checker:
         if h == "loft":
             secs = (e.pos[0].items if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit)
                     else None)
-            for msg in vocab.loft_arg_errors(
-                    len(e.pos), None if secs is None else len(secs), e.named):
+            wrong = vocab.loft_arg_errors(len(e.pos), None if secs is None else len(secs), e.named)
+            legal = not wrong
+            for msg in wrong:
                 self.err("E-ARG", msg, e)
             secs = e.pos if secs is None else secs
             ts = [self.infer(p) for p in secs]
@@ -9227,6 +9243,9 @@ class Checker:
             # Solid; any Path outline (open or closed) → a Surface (ruled band / tube
             # shell — no caps). Want a solid loft? loft filled `disc`s, not `circle`s.
             if len(ts) >= 2 and all(x.sort == SURFACE for x in ts):
+                at = [self._section_height(p) for p in secs]
+                if legal and None not in at and len(set(at)) == 1:
+                    self.err("E-ARG", vocab.FLAT_LOFT, e)
                 # filled profiles only → a capped solid with bevel-able/selectable EDGES
                 # (the realizer bevels/rounds a loft and sweeps its `edges`). FACES
                 # withheld (loft's face-mount chart isn't implemented → would check-pass
@@ -9383,13 +9402,13 @@ class Checker:
         if h in vocab.SURFACE_SELECTORS and not vocab.SURFACE_SELECTORS[h]["planar"]:
             # CURVED-face selector (§10/§3.8) — the curved analog of `planar on …`:
             # `cylindrical`/`conical`/`spherical` select a native curved face of a Solid
-            # by shape + axis; `tubular` selects the WALL of a swept tube (a torus if the
-            # rail closes). All non-Planar; registry-driven so mount + material stay in
+            # by shape + axis; `tubular` selects the SIDES of a body that an outline makes along a
+            # way (a sweep, a loft, an extrude, a cylinder), or one of them. All non-Planar; registry-driven so mount + material stay in
             # sync (vocab.SURFACE_SELECTORS).
             host = e.clause_expr.get("on")
             self._infer_named_policy(e)   # axis: / center: (+ `facing:inward|outward` enum)
             for p in e.pos: self.infer(p)
-            what = "the wall of a swept tube" if h == "tubular" else "a curved face of a Solid"
+            what = "the sides of a Solid" if h == "tubular" else "a curved face of a Solid"
             if host is not None:
                 ht = self.infer(host)
                 if ht.sort not in (SOLID, "Any", EMPTY):
@@ -9450,7 +9469,9 @@ class Checker:
         if h == "bounds":
             # axis-aligned bounding box of a Group/shape → a box Solid (a fit/extent
             # handle; select faces/`@ center` off it for animation anchors). (§3.5)
-            t = parg(0)
+            parg(0)
+            if e.pos and self._has_no_inside(e.pos[0]):
+                self.err("E-SORT", "`bounds` takes a solid: a flat shape or a path has no inside. Give it a thickness first: `bounds(s |> extrude(0.01))`, or `sweep(disc(0.001)) along p` for a path", e)
             return T(SOLID, FACES, EDGES)
 
         # boolean keyword forms
@@ -9776,6 +9797,23 @@ class Checker:
         # the second operand of `bevel` and `round` is a size or an edge selector
         if second is not None and second.sort in NUMERIC and {"radius", "fillet"} & set(e.named):
             self.err("E-ARG", vocab.two_sizes(e.head), e)
+
+    def _has_no_inside(self, n) -> bool:
+        """Is `n` a flat shape, a path, or a group of these alone? The type of a group in the text has the
+        sort of its first item only, so this reads the items."""
+        n = self._written(n)
+        while isinstance(n, A.Pipe):
+            t = self._infer_quiet(n)
+            if t.sort != GROUP or t.has(UNIFORM):
+                break
+            n = self._written(n.left)
+        if isinstance(n, A.Call) and n.head == "group":
+            items = n.pos[0].items if len(n.pos) == 1 and isinstance(n.pos[0], A.ListLit) else n.pos
+            return bool(items) and all(self._has_no_inside(x) for x in items)
+        t = self._infer_quiet(n)
+        if t.sort == GROUP and t.has(UNIFORM) and t.elem is not None:
+            t = t.elem
+        return t.sort in (SURFACE, PATH)
 
     def _weld_operands(self, e: A.Call):
         """Element Types a `weld` folds: from a list literal (`weld [a,b]`, items

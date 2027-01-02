@@ -7,6 +7,26 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## `bounds(s)` refuses shapes that have an exact box
+
+On the 3,502 parts of the corpus, `bounds` proves 3,126 boxes and refuses 376. The refusals:
+
+- **93 bevels** that take the outermost edge: a bevelled hexagonal prism, or a bevelled box that is turned.
+- **131 cuts and intersections**, nearly all with a smooth `loft` or a sphere in them. Solids that stand on one axis have an exact
+  answer (`columns.rs`), and so has each boolean that leaves one of the farthest points.
+- **54 smooth lofts, 28 `thicken` of a curved sheet, 38 sweeps** (a profile that is not round along a curve, or `edges(…)` as the rail),
+  and 32 others: `fracture`, a flat `offset`, `smoothmin` inside its `k`, `shell` of more than one primitive, `bridge`.
+
+**Exit**, by gain: the chamfer of a straight edge between two planes, whose new corners are known; then a smooth `loft`, whose patches are
+polynomials, so its extremes are roots.
+
+## Overlapping marks give more triangles than they need
+
+`arrange.py` (`arrange.rs`) divides the whole group of marks at the x of each vertex. Two vertices that almost agree in x give each cell
+a strip of 1 micrometre. The raised solid of `sticker_marks::globe` has 509 points, and 237 in a trial that ends a cell only where its
+lower or its upper edge ends. The meshes are closed, so this costs size and not correctness. **Exit:** that division in both kernels, and
+a place of the strips (`_STRIP_PHASE`) that stays clear of the corners of the marks. Each relief with a region gets a new golden.
+
 ## `aitna measure` lists the seats of the outer shape only
 
 An `attach` inside an instance has no row under `seats`. The boxes of its parts are right, so an author still sees where they are. The
@@ -1569,13 +1589,11 @@ one. None is a silent gap.
   over the host's through a Mix Shader on a COPY of the host's node tree. glTF
   core has no shader graph, so the port would have to bake the composite to an
   image. 8 corpus files.
-* **a `tubular` selector** — the wall of a swept tube needs the bore/outer split
-  by distance to the rail centreline. 2 corpus finishes.
 * **a relief-sugar finish that resolves to the WHOLE part** — see the provenance
   entry above; the port refuses when the answer claims nearly every triangle,
   because a relief raises MARKS on a host and never re-surfaces it.
 
-**Exit:** the decal and the tubular selector are ordinary port work. The array
+**Exit:** the decal is ordinary port work. The array
 cycle left this list with AF-143: `Mesh::copies` records the triangles of each copy.
 
 ## The GLB writes SCALAR PBR only; a procedural pattern rides in `extras` (2026-08-06)
@@ -3200,14 +3218,16 @@ across the wood there. A cut BEFORE the bend is right at each size.
 **Exit:** step 2 of `agent-plans/2026-12-31-grain-that-follows-a-bend.md` §15: an entry of `Mesh::tex_maps` is a list of steps,
 and the walls are cut along the steps of the path.
 
-## A relief on a tube with an edge in its section can fail (2026-12-30)
+## A relief over a corner of a body has cells that do not end at the corner (2026-12-30, changed 2027-01-01)
 
-2 of 3600 random reliefs on tubes with an edge in the section end with "boolean operand b self-intersects". The export stops
-with that error, so nothing is wrong in silence. The normal of the tube chart points away from the CENTRE of the section and
-not square to its side. So a relief on a flat side of a tube leans, and more so near an edge.
+The normal of the sides is exact now, and the floor of a relief goes round a corner in a mitre. The cells of the relief still have no line along
+the corner. This has two effects.
 
-**Exit:** the chart gives the normal of the section, and the lines that divide the cells of a relief include the edges of
-the section.
+- **A raised plate has a small chamfer at a sharp corner**, because one cell spans it. The chamfer is smaller than one cell.
+- **1 of 1000 random programs with a mark on `tubular on` a body stops** with "boolean operand b self-intersects". They have steep corners and a mark
+  that is large in relation to its side. The export stops, so nothing is wrong in silence.
+
+**Exit:** the lines that divide the cells of a relief include the corners of the body.
 
 ## A shallow engraving on a ball does not open on each facet (2026-12-30)
 

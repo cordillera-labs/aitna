@@ -22,6 +22,7 @@
 //! builds the parts again stays at rest.
 
 use super::*;
+use aitna_measure::triangles::nearest_on_segments;
 
 /// The poses of the plan that the search measures first.
 const STARTS: usize = 16;
@@ -51,14 +52,7 @@ fn box_gap(alo: Vec3, ahi: Vec3, blo: Vec3, bhi: Vec3) -> f64 {
 /// The distance of the segments `p..p + d` and `q..q + e`, squared.
 fn segments(p: Vec3, d: Vec3, q: Vec3, e: Vec3) -> f64 {
     let r = sub(p, q);
-    let (dd, ee, de) = (dot(d, d), dot(e, e), dot(d, e));
-    let (dr, er) = (dot(d, r), dot(e, r));
-    let on = |s: f64, len: f64| if len > 0.0 { (s / len).clamp(0.0, 1.0) } else { 0.0 };
-    let den = dd * ee - de * de;
-    let mut s = on(de * er - dr * ee, den);
-    let t = on(de * s + er, ee);
-    // the nearest point of the first segment to the clamped point of the second one
-    s = if dd > 0.0 { on(de * t - dr, dd) } else { s };
+    let (s, t) = nearest_on_segments(p, d, q, e);
     let v: Vec3 = std::array::from_fn(|i| r[i] + d[i] * s - e[i] * t);
     dot(v, v)
 }
@@ -73,7 +67,7 @@ fn triangles(a: [Vec3; 3], b: [Vec3; 3]) -> f64 {
             return 0.0;
         }
         for (v, t) in [(p, b), (r, a)] {
-            let to = sub(v, point_tri_closest(v, t));
+            let to = sub(v, nearest_on_triangle(v, t));
             best = best.min(dot(to, to));
         }
         for j in 0..3 {

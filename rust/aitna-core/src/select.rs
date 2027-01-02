@@ -638,7 +638,7 @@ fn tri_normal(m: &Mesh, i: usize) -> Vec3 {
 }
 
 /// The centre of triangle `i`.
-fn tri_center(m: &Mesh, i: usize) -> Vec3 {
+pub(crate) fn tri_center(m: &Mesh, i: usize) -> Vec3 {
     let t = m.tris[i];
     let mut c = [0.0; 3];
     for &v in &t {
@@ -980,6 +980,22 @@ pub fn on_plane(m: &Mesh, point: Vec3, normal: Vec3, tol_deg: f64) -> Vec<usize>
                 && dot(sub(tri_center(m, i), point), n).abs() < dtol
         })
         .collect()
+}
+
+/// The triangles that are not on an end cap (`render.py::_polys_tubular`). A cap plane matches a
+/// normal of either sign, and a triangle of no area is on no cap.
+pub fn off_caps(m: &Mesh, caps: &[(Vec3, Vec3)]) -> Vec<usize> {
+    let d = dimensions(m);
+    let dtol = (0.02 * d[0].max(d[1]).max(d[2])).max(1e-3);
+    let c = libm::cos(30f64.to_radians());
+    let on = |i: usize| {
+        let f = tri_normal(m, i);
+        norm(f) > 1e-9
+            && caps.iter().any(|&(p, n)| {
+                dot(unit(f), n).abs() > c && dot(sub(tri_center(m, i), p), n).abs() < dtol
+            })
+    };
+    (0..m.tris.len()).filter(|&i| !on(i)).collect()
 }
 
 /// `caps X` / `cap on X at:…` — the union of several cap planes
