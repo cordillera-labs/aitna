@@ -46,8 +46,14 @@ fn fresh(rel: &str, migrated: &Value) -> Value {
             _ => {}
         }
     }
-    let mut v = load(rel);
+    let mut v = fresh_9(rel, migrated);
     walk(&mut v);
+    v
+}
+
+/// `fresh` for a 9.x wire, which holds the `label`.
+fn fresh_9(rel: &str, migrated: &Value) -> Value {
+    let mut v = load(rel);
     for (j, old) in v["joints"].as_array_mut().unwrap().iter_mut().zip(migrated["joints"].as_array().unwrap()) {
         if old["domain"].is_null() && j["drivers"] != serde_json::json!([]) {
             j["domain"] = Value::Null;
@@ -229,9 +235,9 @@ fn a_5x_wire_migrates_to_the_current_wire_by_its_header() {
         let v5 = load(old);
         assert_eq!(v5["aitna_ir"], 5, "{old} is a 5.x fixture");
         let got = AssetIR::migrate(&v5).expect("migrates");
-        assert_eq!(got["aitna_ir"], 9);
+        assert_eq!(got["aitna_ir"], 10);
         let mut header_only = v5.clone();
-        header_only["aitna_ir"] = serde_json::json!(9);
+        header_only["aitna_ir"] = serde_json::json!(10);
         header_only["aitna_ir_minor"] = serde_json::json!(aitna_core::ir::IR_MINOR);
         assert_eq!(got, header_only, "{old}: only the header changes");
         assert!(same_lowered(&got, &lower_6(&fresh(new, &got))).is_some(), "{old}");
@@ -240,18 +246,41 @@ fn a_5x_wire_migrates_to_the_current_wire_by_its_header() {
 }
 
 #[test]
-fn a_6x_to_an_8x_wire_migrates_to_the_current_wire_by_the_header() {
+fn a_6x_to_a_9x_wire_migrates_to_the_current_wire_by_the_header() {
     // 7.0 only added the node `LoftN` and 8.0 only added to the patterns, and no copy of
     // the fixtures has a `travel` joint or a finish on its faces and no sweep has a law, so the result
     // EQUALS the current golden
     for (old, new) in FIXTURES_5 {
-        for major in [6, 7, 8] {
+        for major in [6, 7, 8, 9] {
             let v = load(&old.replace("5x", &format!("{major}x")));
             assert_eq!(v["aitna_ir"], major, "{old}");
             let got = AssetIR::migrate(&v).expect("migrates");
-            assert_eq!(got, fresh(new, &got), "{old}");
+            let want = if major < 9 { fresh(new, &got) } else { fresh_9(new, &got) };
+            assert_eq!(got, want, "{old}");
         }
     }
+}
+
+/// 10.0 added the corners of a `Sweep`. A 9.x wire has none, and the migration does not guess them: the
+/// result is the current golden less its `corners`.
+#[test]
+fn a_9x_sweep_with_a_sharp_corner_migrates_with_no_corners() {
+    fn less_corners(v: &mut Value, n: &mut usize) {
+        match v {
+            Value::Array(a) => a.iter_mut().for_each(|x| less_corners(x, n)),
+            Value::Object(o) => {
+                *n += usize::from(o.get("$").is_some_and(|t| t == "Sweep") && o.remove("corners").is_some());
+                o.values_mut().for_each(|x| less_corners(x, n));
+            }
+            _ => {}
+        }
+    }
+    let old = load("aitna/golden/ir_wire_9x_fixtures/region_finish_probe.ir.json");
+    let mut new = load("aitna/golden/ir_wire_postfreeze/region_finish_probe.ir.json");
+    let mut n = 0;
+    less_corners(&mut new, &mut n);
+    assert!(n > 0, "the golden has a corner");
+    assert_eq!(AssetIR::migrate(&old).expect("migrates"), new);
 }
 
 /// AF-431: an 8.x wire has `arm::stud::dome` where the part is `arm::stud__dome`.
@@ -275,7 +304,8 @@ fn the_reader_refuses_an_older_wire_and_names_the_migration() {
     let v6 = "aitna/golden/ir_wire_6x_fixtures/hinge_walker.ir.json";
     let v7 = "aitna/golden/ir_wire_7x_fixtures/hinge_walker.ir.json";
     let v8 = "aitna/golden/ir_wire_8x_fixtures/hinge_walker.ir.json";
-    for old in [FIXTURES[1].0, FIXTURES_4[0].0, FIXTURES_5[0].0, v6, v7, v8] {
+    let v9 = "aitna/golden/ir_wire_9x_fixtures/hinge_walker.ir.json";
+    for old in [FIXTURES[1].0, FIXTURES_4[0].0, FIXTURES_5[0].0, v6, v7, v8, v9] {
         let v = load(old);
         let err = AssetIR::from_wire(&v.to_string()).expect_err("an old wire");
         assert!(err.contains("AssetIR::migrate"), "{err}");
@@ -283,9 +313,9 @@ fn the_reader_refuses_an_older_wire_and_names_the_migration() {
     assert!(AssetIR::migrate(&load(FIXTURES[1].1)).is_err(), "a wire of today does not migrate");
     // an older reader gets this message for a newer file, so it names both and the repair
     let mut newer = load(FIXTURES[1].1);
-    newer["aitna_ir"] = serde_json::json!(10);
+    newer["aitna_ir"] = serde_json::json!(11);
     let err = AssetIR::from_wire(&newer.to_string()).expect_err("a newer wire");
-    for word in ["major 10", "9.x", "newer Aitna"] {
+    for word in ["major 11", "10.x", "newer Aitna"] {
         assert!(err.contains(word), "{err}");
     }
 }

@@ -280,20 +280,21 @@ def _test_image_leaf_wire():
 
 
 def _test_wire_major():
-    """The wire is 9.0 (the rail and the faces of a copy, the fields of `Sweep`). A 9.0 reader refuses a 3.x to 8.x wire at
+    """The wire is 10.0 (the corners of a `Sweep`). A 10.0 reader refuses a 3.x to 9.x wire at
     the header and names the migration."""
     fails = 0
-    if (ir.IR_MAJOR, ir.IR_MINOR) != (9, 0):
-        print(f"  FAIL  the wire is {ir.IR_MAJOR}.{ir.IR_MINOR}, not 9.0"); return 1
+    if (ir.IR_MAJOR, ir.IR_MINOR) != (10, 0):
+        print(f"  FAIL  the wire is {ir.IR_MAJOR}.{ir.IR_MINOR}, not 10.0"); return 1
     for d, label in ((MIGRATION, "3.x"), (MIGRATION_4, "4.x"), (MIGRATION_5, "5.x"),
-                     (MIGRATION_6, "6.x"), (MIGRATION_7, "7.x"), (MIGRATION_8, "8.x")):
+                     (MIGRATION_6, "6.x"), (MIGRATION_7, "7.x"), (MIGRATION_8, "8.x"),
+                     (MIGRATION_9, "9.x")):
         old = json.load(open(os.path.join(d, "hinge_walker.ir.json")))
         try:
             ir.asset_from_json(old)
-            print(f"  FAIL  a 9.0 reader accepted a {label} wire"); fails += 1
+            print(f"  FAIL  a 10.0 reader accepted a {label} wire"); fails += 1
         except ValueError as ex:
             if "migrate_wire" in str(ex):
-                print(f"  ok    a 9.0 reader refuses a {label} wire and names migrate_wire")
+                print(f"  ok    a 10.0 reader refuses a {label} wire and names migrate_wire")
             else:
                 print(f"  FAIL  the {label} refusal does not name the migration: {ex}")
                 fails += 1
@@ -333,6 +334,9 @@ MIGRATION_7 = os.path.join(HERE, "golden", "ir_wire_7x_fixtures")
 # The 8.x → 9.0 MIGRATION fixtures, in the same way: no copy in them has a `travel` joint or a
 # finish on its faces, and no sweep in them has a law.
 MIGRATION_8 = os.path.join(HERE, "golden", "ir_wire_8x_fixtures")
+# The 9.x → 10.0 MIGRATION fixtures, in the same way, from the commit of the CLI release 0.4.0. The
+# sweep of `region_finish_probe` has a sharp corner.
+MIGRATION_9 = os.path.join(HERE, "golden", "ir_wire_9x_fixtures")
 MIGRATION_FIXTURES = [
     ("hazard_bollard.ir.json", "aitna/gallery/hazard_bollard.aitna", "ir_wire"),
     ("hinge_walker.ir.json", "aitna/assets/lib/hinge_walker.aitna", "ir_wire"),
@@ -438,6 +442,21 @@ def _no_label(v):
     return {k: _no_label(x) for k, x in v.items() if not (v.get("$") == "MaterialDef" and k == "label")}
 
 
+def _less_corners(v):
+    """`(wire, n)`: the wire `v` with no `corners`, which 10.0 added to a `Sweep`, and how many it had."""
+    n = 0
+
+    def walk(x):
+        nonlocal n
+        if isinstance(x, list):
+            return [walk(y) for y in x]
+        if not isinstance(x, dict):
+            return x
+        n += x.get("$") == "Sweep" and "corners" in x
+        return {k: walk(y) for k, y in x.items() if not (x.get("$") == "Sweep" and k == "corners")}
+    return walk(v), n
+
+
 def _test_finish_owner_migration():
     """AF-431: an 8.x wire has `arm::stud::dome` where the part is `arm::stud__dome`."""
     new = json.load(open(os.path.join(HERE, "golden", "ir_wire_postfreeze",
@@ -456,7 +475,7 @@ def _test_finish_owner_migration():
 
 
 def _test_migration():
-    """`ir.migrate_wire` upgrades each 3.x to 8.x fixture to 9.0. The
+    """`ir.migrate_wire` upgrades each 3.x to 9.x fixture to 10.0. The
     comparison: the migrated wire EQUALS the fresh compile of the same
     asset lowered to f64 (`_lower_6`), up to the one rounding of each exact
     value; for a 3.x fixture `_strip_4_only` first removes the `place` marks
@@ -489,9 +508,9 @@ def _test_migration():
         try:
             ir.asset_from_json(got)
         except Exception as ex:  # noqa: BLE001
-            print(f"  FAIL  migration {fx}: the 9.0 reader refuses it: {ex}"); fails += 1
+            print(f"  FAIL  migration {fx}: the 10.0 reader refuses it: {ex}"); fails += 1
             continue
-        print(f"  ok    migration {fx}: 3.x -> 9.0 equals the fresh compile lowered "
+        print(f"  ok    migration {fx}: 3.x -> 10.0 equals the fresh compile lowered "
               f"(less place marks and unstated-channel nulls; "
               f"{_same_lowered(got, want)} values one rounding apart)")
     for fx, rel, route in MIGRATION_4_FIXTURES:
@@ -509,7 +528,7 @@ def _test_migration():
             print(f"  FAIL  migration 4.x {fx}: the migrated wire differs from the fresh "
                   f"compile (or the input changed)"); fails += 1
             continue
-        print(f"  ok    migration {fx}: 4.x -> 9.0 equals the fresh compile lowered")
+        print(f"  ok    migration {fx}: 4.x -> 10.0 equals the fresh compile lowered")
     for fx, rel, route in MIGRATION_5_FIXTURES:
         old = json.load(open(os.path.join(MIGRATION_5, fx)))
         if old.get("aitna_ir") != 5:
@@ -529,23 +548,33 @@ def _test_migration():
         try:
             ir.asset_from_json(got)
         except Exception as ex:  # noqa: BLE001
-            print(f"  FAIL  migration 5.x {fx}: the 9.0 reader refuses it: {ex}"); fails += 1
+            print(f"  FAIL  migration 5.x {fx}: the 10.0 reader refuses it: {ex}"); fails += 1
             continue
-        print(f"  ok    migration {fx}: 5.x -> 9.0 changes only the header "
+        print(f"  ok    migration {fx}: 5.x -> 10.0 changes only the header "
               f"({n} values one rounding apart from the fresh compile)")
     for major, home, (fx, rel, route) in [
-            (m, h, row) for m, h in ((6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8))
+            (m, h, row) for m, h in ((6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8),
+                                       (9, MIGRATION_9))
             for row in MIGRATION_6_FIXTURES]:
         old = json.load(open(os.path.join(home, fx)))
         twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
-        fresh = _no_label((_wire(rel) if route == "ir_wire" else PF._wire(rel, twin))[0])
+        fresh = (_wire(rel) if route == "ir_wire" else PF._wire(rel, twin))[0]
+        fresh = _no_label(fresh) if major < 9 else fresh
         got = ir.migrate_wire(old)
         if old.get("aitna_ir") != major or got != _less_ranges(fresh, got):
             print(f"  FAIL  migration {major}.x {fx}: the migrated wire differs from the fresh "
                   f"compile"); fails += 1
             continue
-        print(f"  ok    migration {fx}: {major}.x -> 9.0 equals the fresh compile")
-    for bad in ({"aitna_ir": 9, "aitna_ir_minor": 0}, {"aitna_ir": 2, "aitna_ir_minor": 2}):
+        print(f"  ok    migration {fx}: {major}.x -> 10.0 equals the fresh compile")
+    rel = "aitna/eval/programs/region_finish_probe.aitna"
+    fresh = PF._wire(rel, "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__"))[0]
+    got = ir.migrate_wire(json.load(open(os.path.join(MIGRATION_9, "region_finish_probe.ir.json"))))
+    want, n = _less_corners(fresh)
+    if n and got == want:
+        print("  ok    migration: a 9.x sweep with a sharp corner keeps its narrow section")
+    else:
+        print("  FAIL  migration: a 9.x sweep is not the fresh compile less its `corners`"); fails += 1
+    for bad in ({"aitna_ir": 10, "aitna_ir_minor": 0}, {"aitna_ir": 2, "aitna_ir_minor": 2}):
         try:
             ir.migrate_wire(bad)
             print(f"  FAIL  migrate_wire accepted a {bad['aitna_ir']}.x wire"); fails += 1

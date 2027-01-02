@@ -102,8 +102,7 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
 #   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 #   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
-# - `sweep(…, scale:, twist:, up:, corner:)`: a `Sweep` holds `law`, `up`, `start`, `end`,
-#   `corners` and `pivot`, and with no `up`
+# - `sweep(…, scale:, twist:, up:)`: a `Sweep` holds `law`, `up`, `start` and `end`, and with no `up`
 #   it stands in the frame law (`frame_law.py`). An 8.x reader draws a straight section with another roll.
 # - `bend(…, along:)`: the node `Bend`, which an 8.x reader cannot draw.
 # - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
@@ -117,8 +116,12 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 #   reader puts the follower at a wrong place of the curve.
 # - The mark keys `sticker` and `cells`, a decal on a cone, a sphere or a tube. An 8.x reader draws
 #   it flat.
-IR_MAJOR = 9
-IR_MINOR = 0   # 9.0: BREAKING — the travel rail and the faces of a copy, the fields of `Sweep`, the finish targets and a decal of any flat shape, above.
+# v10 is MAJOR for the same reason.
+# - The sharp corners of a sweep: a `Sweep` holds `corners` and `pivot`. A 9.x reader ignores them and
+#   draws the corner with a narrow section (AF-523). A 9.x wire IS a 10.0 wire under a new header.
+IR_MAJOR = 10
+IR_MINOR = 0   # 10.0: BREAKING — the corners of a `Sweep`, above.
+#              9.0: BREAKING — the travel rail and the faces of a copy, the fields of `Sweep`, the finish targets and a decal of any flat shape, above.
 # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 #              8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 #              7.0: BREAKING — the node `LoftN` above.
@@ -1760,13 +1763,14 @@ _SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
 
 
 def migrate_wire(data: dict) -> dict:
-    """A 3.x to 8.x wire `data`, upgraded to the current wire (9.0). A new
-    dict; `data` is not changed. The owner of each finish target becomes the id of that part
+    """A 3.x to 9.x wire `data`, upgraded to the current wire (10.0). A new
+    dict; `data` is not changed. The owner of each finish target of a 3.x to 8.x wire becomes the id of that part
     (AF-431). The `domain` of a joint that a formula drives stays null, because the wire has no
-    formula (AF-433). A 4.x to 8.x wire gets the new header and no other change: 5.0 only added `TexOp` operations, a 5.x wire is valid
+    formula (AF-433). A 4.x to 9.x wire gets the new header and no other change: 5.0 only added `TexOp` operations, a 5.x wire is valid
     6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only
     added the node `LoftN`, 8.0 only added to the patterns, 9.0 added the law of a `Sweep`, an 8.x wire poses under the
-    9.0 law as it did before, and its finish regions keep their form. A 3.x wire takes the
+    9.0 law as it did before, and its finish regions keep their form, and 10.0 added the corners of a `Sweep`, so an
+    older sweep keeps its narrow section at a sharp corner. A 3.x wire takes the
     4.0 changes first:
 
     - The header becomes the current one.
@@ -1784,22 +1788,22 @@ def migrate_wire(data: dict) -> dict:
       the 3.x reader did (the grain of a placed copy follows the world, not the
       copy; R13).
 
-    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x to 8.x wire at
-    the header (R16); migration is an explicit call. A wire that is not 3.x to 8.x
+    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x to 9.x wire at
+    the header (R16); migration is an explicit call. A wire that is not 3.x to 9.x
     raises."""
     major = data.get("aitna_ir")
-    if major not in (3, 4, 5, 6, 7, 8) or isinstance(major, bool):
+    if major not in range(3, IR_MAJOR) or isinstance(major, bool):
         raise ValueError(f"migrate_wire: wire major {major!r}; "
-                         f"this migration reads 3.x to 8.x only")
+                         f"this migration reads 3.x to {IR_MAJOR - 1}.x only")
 
     def current(out):
         ids = {flat_name(p["id"]): p["id"] for p in out.get("parts", [])}
-        for f in out.get("finishes", []):
+        for f in out.get("finishes", []) if major < 9 else ():
             f["target"] = _target_on_part(f["target"], ids)
         out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
         return out
 
-    if major in (4, 5, 6, 7, 8):
+    if major > 3:
         return current(copy.deepcopy(data))
 
     def walk(v, chan=None):
@@ -2010,7 +2014,7 @@ def asset_from_json(data: dict) -> AssetIR:
     speaks = IR_MAJOR
     if major != speaks or isinstance(major, bool):
         hint = (f" — `migrate_wire` upgrades a {major}.x wire"
-                if major in (3, 4, 5, 6, 7, 8) else
+                if major in range(3, speaks) else
                 " — a newer Aitna wrote this file, so read it with that version"
                 if isinstance(major, int) and major > speaks else "")
         raise ValueError(

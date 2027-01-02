@@ -2602,7 +2602,7 @@ the loops that are holes, and the two realizers turn their walls in.
   includes a profile that goes over the axis. So it takes a filled profile alone.
 - **`fillet(r)` is a change of the rail** and no third builder: the evaluator puts an exact arc at each corner (`rounded.py`), and the sweep
   reads that rail. So each rule for a curved rail holds.
-- **The wire names the corners** (`Sweep.corners`, `Sweep.pivot`). A realizer that guesses a corner from the angle between two steps takes
+- **The wire names the corners** (`Sweep.corners`, `Sweep.pivot`, IR 10.0; release 0.4.0 closed 9.0). A realizer that guesses a corner from the angle between two steps takes
   a coarse curve for a row of corners (RESEARCH, "A rail on the wire does not say where its corners are").
 - **A path with a transform keeps its exact curve** when it is a rail. Before, `edge |> scale(…)` gave only its samples, and each sample
   would be a corner now. So copies `along` such a path move to the exact curve too (`together_border_round_an_edge`, by about 1 mm on a length of 0.72 m).

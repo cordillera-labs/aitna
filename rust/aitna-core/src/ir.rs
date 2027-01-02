@@ -68,8 +68,7 @@ use serde_json::Value;
 // - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
 //   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 //   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
-// - `sweep(…, scale:, twist:, up:, corner:)`: a `Sweep` holds `law`, `up`, `start`, `end`,
-//   `corners` and `pivot`, and with no `up`
+// - `sweep(…, scale:, twist:, up:)`: a `Sweep` holds `law`, `up`, `start` and `end`, and with no `up`
 //   it stands in the frame law (`frame_law.rs`). An 8.x reader draws a straight section with another roll.
 // - `bend(…, along:)`: the node `Bend`, which an 8.x reader cannot draw.
 // - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
@@ -83,6 +82,9 @@ use serde_json::Value;
 //   reader puts the follower at a wrong place of the curve.
 // - The mark keys `sticker` and `cells`, a decal on a cone, a sphere or a tube. An 8.x reader draws
 //   it flat.
+// v10 is MAJOR for the same reason.
+// - The sharp corners of a sweep: a `Sweep` holds `corners` and `pivot`. A 9.x reader ignores them and
+//   draws the corner with a narrow section (AF-523). A 9.x wire IS a 10.0 wire under a new header.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
@@ -91,8 +93,9 @@ use serde_json::Value;
 // v2 (DECISIONS 8c88f54): `finishes` carries EVERY finish — the shape's OWN
 // direct/composition-site finishes plus the propagated instanced ones — so a v1
 // decoder that re-derived direct finishes must reject a v2 wire.
-pub const IR_MAJOR: u32 = 9;
+pub const IR_MAJOR: u32 = 10;
 /// Wire minor — an additive optional field bumps this.
+/// 10.0: BREAKING — the corners of a `Sweep`, above.
 /// 9.0: BREAKING — the travel rail and the faces of a copy, the fields of `Sweep`, the finish targets and a decal of any flat shape, above.
 /// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
@@ -755,7 +758,7 @@ impl AssetIR {
         // the header first: the rest of a wire of another major can have any form
         if let Some(major) = raw.get("aitna_ir").and_then(Value::as_u64).filter(|m| *m != u64::from(speaks)) {
             let hint = match major {
-                3..=8 => format!(" — `AssetIR::migrate` upgrades a {major}.x wire"),
+                3..=9 => format!(" — `AssetIR::migrate` upgrades a {major}.x wire"),
                 m if m > u64::from(speaks) => {
                     " — a newer Aitna wrote this file, so read it with that version".into()
                 }
@@ -778,12 +781,13 @@ impl AssetIR {
         Ok(ir)
     }
 
-    /// A 3.x to 8.x wire `v`, upgraded to the current wire (9.0). The twin of
-    /// `ir.migrate_wire`. A 4.x to 8.x wire gets the new header and nothing
+    /// A 3.x to 9.x wire `v`, upgraded to the current wire (10.0). The twin of
+    /// `ir.migrate_wire`. A 4.x to 9.x wire gets the new header and nothing
     /// else: 5.0 only added `TexOp` operations, a 5.x wire is valid 6.0 content
     /// (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only added the node
     /// `LoftN`, 8.0 only added to the patterns, 9.0 added the law of a `Sweep`, an 8.x wire poses under the 9.0 law as it did
-    /// before, and its finish regions keep their form. A 3.x wire takes the 4.0 changes first:
+    /// before, and its finish regions keep their form, and 10.0 added the corners of a `Sweep`, so an older
+    /// sweep keeps its narrow section at a sharp corner. A 3.x wire takes the 4.0 changes first:
     ///
     /// - the header becomes the current one;
     /// - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
@@ -798,13 +802,13 @@ impl AssetIR {
     /// - no `Xf` gets a `place` mark: 3.x did not record placement, so a
     ///   migrated file reads every transform as modelling, as the 3.x reader did.
     ///
-    /// Readers still refuse a 3.x to 8.x wire at the header (R16); migration is
-    /// an explicit call. A wire that is not 3.x to 8.x is an error.
+    /// Readers still refuse a 3.x to 9.x wire at the header (R16); migration is
+    /// an explicit call. A wire that is not 3.x to 9.x is an error.
     pub fn migrate(v: &Value) -> Result<Value, String> {
         let major = v.get("aitna_ir").and_then(Value::as_u64);
-        if !matches!(major, Some(3..=8)) {
+        if !matches!(major, Some(3..=9)) {
             return Err(format!(
-                "migrate: wire major {}; this migration reads 3.x to 8.x only",
+                "migrate: wire major {}; this migration reads 3.x to 9.x only",
                 v.get("aitna_ir").unwrap_or(&Value::Null)
             ));
         }
@@ -816,7 +820,8 @@ impl AssetIR {
         let parts: Vec<String> = (out["parts"].as_array().into_iter().flatten())
             .filter_map(|p| p["id"].as_str().map(str::to_string))
             .collect();
-        if let Some(finishes) = out.get_mut("finishes").and_then(Value::as_array_mut) {
+        let finishes = out.get_mut("finishes").and_then(Value::as_array_mut);
+        if let Some(finishes) = finishes.filter(|_| major != Some(9)) {
             finishes_on_part_ids(finishes, parts.iter().map(String::as_str));
         }
         out["aitna_ir"] = Value::from(IR_MAJOR);

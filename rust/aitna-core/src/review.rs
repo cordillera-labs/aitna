@@ -5191,7 +5191,7 @@ t = shape {{
             };
             let curves = [(0.4, 0.0), (0.4, 1.0), (0.2, 1.02), (r, z)].map(ring).join(",");
             AssetIR::from_wire(&format!(
-                r#"{{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t", "parts": [
+                r#"{{"aitna_ir": 10, "aitna_ir_minor": 0, "shape": "t", "parts": [
                      {{"id": "in::pot", "geo": {{"$": "Xf", "mat": {{"$": "Mat4", "m":
                        [1.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0, 0.0,0.0,1.0,0.0, 0.0,0.0,0.0,1.0]}},
                        "child": {{"$": "LoftN", "sections": [], "ruled": false,
@@ -5209,7 +5209,7 @@ t = shape {{
     /// A minimal wire with the joints and channels a `W-SEAT` test needs.
     fn ir_with(joints: &str, channels: &str) -> AssetIR {
         AssetIR::from_wire(&format!(
-            r#"{{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
+            r#"{{"aitna_ir": 10, "aitna_ir_minor": 0, "shape": "t",
                  "channels": [{channels}], "joints": [{joints}]}}"#
         ))
         .expect("the test wire parses")
@@ -5488,7 +5488,7 @@ t = shape {{
         // `roof::body`. All three belong to ONE attach component, so `I-LOOSE`
         // must stay silent on every pair of them.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "stacked_silo_kit",
+            r#"{"aitna_ir": 10, "aitna_ir_minor": 0, "shape": "stacked_silo_kit",
                 "parts": [
                   {"id": "base::body", "geo": {"$": "Box"}},
                   {"id": "middle::body", "geo": {"$": "Box"}, "attach_parent": "base"},
@@ -5539,7 +5539,7 @@ t = shape {{
         // `radar_head -> mast_pylon`, so all of it is one component and
         // `I-LOOSE` stays silent across the two groups.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 10, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "spine", "geo": {"$": "Box"}},
                   {"id": "mast_pylon::boom", "geo": {"$": "Box"}, "attach_parent": "spine"},
@@ -5560,7 +5560,7 @@ t = shape {{
         // through their group: `attach_parent` gives a node one host, so the
         // reference cannot merge them either.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 10, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "h1", "geo": {"$": "Box"}},
                   {"id": "h2", "geo": {"$": "Box"}},
@@ -5578,7 +5578,7 @@ t = shape {{
         // A group nested two deep still takes its edge: both `a` and `a::b`
         // carry the same host, so both prefixes answer.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 10, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "deck", "geo": {"$": "Box"}},
                   {"id": "a::b::x", "geo": {"$": "Box"}, "attach_parent": "deck"},
@@ -5596,7 +5596,7 @@ t = shape {{
         );
         // A part of the shape itself has no prefix, so it mints no group edge.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 10, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "deck", "geo": {"$": "Box"}},
                   {"id": "stud", "geo": {"$": "Box"}, "attach_parent": "deck"}]}"#,
@@ -5940,7 +5940,7 @@ t = shape {{
             .map(|n| format!(r#"{{"id": "{n}", "geo": {{"$": "Box"}}}}"#))
             .collect();
         AssetIR::from_wire(&format!(
-            r#"{{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
+            r#"{{"aitna_ir": 10, "aitna_ir_minor": 0, "shape": "t",
                  "parts": [{}], "finishes": [{finishes}]}}"#,
             ps.join(",")
         ))

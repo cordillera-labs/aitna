@@ -166,11 +166,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
     carriage of a turned copy wrongly.
-  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up`, `start`, `end`, `corners` and `pivot` (below), and a `Sweep` with no
+  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up`, `start` and `end` (below), and a `Sweep` with no
     `up` stands in the frame law of op-sem §3.7.1. An 8.x reader draws a straight section with another
     roll. The migration does not turn a profile, so an old sweep on a rail near the vertical can
-    stand 90° from the picture that an 8.x reader drew. An old sweep has no `corners`. So it keeps its
-    narrow section at a sharp corner, as an 8.x reader drew it.
+    stand 90° from the picture that an 8.x reader drew.
   - **The node `Bend`** (below). An 8.x reader cannot draw it.
   - **The faces of each copy** (AF-235). A `normal` region of a finish can hold `copies` and `of`
     (see "The faces of each copy" below). An 8.x reader paints each copy by the direction of the
@@ -215,6 +214,13 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     §9.3.3). A line of a step with no name has no row of its own, and its step has no `clip`.
   - **`align` is a placement** (AF-492). The `Xf` of `solid |> align(frame)` carries `"place": true`, so the grain goes along with the
     solid. An 8.x wire had no mark there. A migration leaves it, because the wire does not say which `Xf` came from `align`.
+
+  **10.0** is MAJOR because a 9.x reader draws the file wrong and reports nothing:
+  - **The corners of a `Sweep`** (AF-523). A `Sweep` can hold `corners` and `pivot` (below). A 9.x reader ignores them. It draws
+    each sharp corner with a narrow section, and it draws `corner: pivot` in the same way. A 9.x wire is a 10.0 wire under a new
+    header, and a migration adds no `corners`, because the rail on the wire does not say which point is a corner. So a migrated
+    sweep keeps its narrow section at a sharp corner, as the 9.x reader drew it: 71 % of the width at 90°. A new compile of the
+    source gives the full width.
 - **The `domain` of a joint** is `[lo, hi]` or `null`, in the unit of `rest`. It is one of these:
   - the range that the joint or its param declares, for a free joint and for `-> a = open`. A
     declared range that reads a param has its value in this build;
@@ -298,7 +304,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
   A `segment` as a section, or as the `profile` of `Extrude`, `Revolve` or `Sweep`, is the
   `Path` of its two ends. A moved `segment` is the `Path` of the moved ends, with no `Xf`.
-- **`Sweep` has six optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
+- **`Sweep` has six optional fields** (wire 9.0; `corners` and `pivot` wire 10.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
   turn of the section along the rail. `up` is the direction that the Y of the profile follows at
   each point of the rail, `[x, y, z]`, in the frame of the rail. `start` and `end` are the exact
   directions in which an open curved rail starts and ends, each `[x, y, z]`; one is absent where the step of the points there
@@ -586,10 +592,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      transform does not (R18).
 
   **Migration.** `ir.migrate_wire(data)` (Rust: `AssetIR::migrate`) upgrades
-  a 3.x to 8.x wire to the current wire on an explicit call. A 4.x to 8.x
+  a 3.x to 9.x wire to the current wire on an explicit call. A 4.x to 9.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
   wire is valid 6.0 content, 7.0 only added the node `LoftN`, 8.0 only added
-  to the patterns, 9.0 added the fields of `Sweep` and the node `Bend`, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
+  to the patterns, 9.0 added the fields of `Sweep` and the node `Bend`, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. 10.0 added the corners of a `Sweep`, so an older sweep keeps its narrow section. A copy of a shape with a
   `travel` joint keeps the old error in such a file; a new compile repairs it. A finish on the faces of
   copies also keeps the directions that the 8.x compiler wrote.
   For a 3.x wire it writes the current header,
