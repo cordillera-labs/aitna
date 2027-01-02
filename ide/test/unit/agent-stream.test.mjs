@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { anthropicProvider, openaiProvider } from "../../src/agent/providers.js";
-import { runAgentTurn, STOP_REASONS } from "../../src/agent/loop.js";
+import { backAgain, runAgentTurn, STOP_REASONS } from "../../src/agent/loop.js";
 import { troubleText } from "../../src/agent/trouble.js";
 import { phaseWords } from "../../src/agent/status.js";
 
@@ -71,7 +71,7 @@ test("an OpenAI-compatible stream: reasoning, two calls in pieces, and the cost 
 test("a stream that stops in the middle is an error, and nothing of it enters the history", async () => {
   for (const [provider, events] of [[anthropicProvider({ apiKey: "k" }), [start, ...block(0, { type: "text", text: "" }, { type: "text_delta", text: "Hal" })]],
     [openaiProvider({}), [piece({ content: "Hal" })]]]) {
-    const { result, messages, texts } = await turn(provider, [() => streamed(sse(events))]);
+    const { result, messages, texts } = await turn(provider, Array(3).fill(() => streamed(sse(events))));
     assert.equal(result.stop, STOP_REASONS.ERROR);
     assert.match(result.detail, /closed before the answer was complete/);
     assert.deepEqual([messages.length, texts.length], [1, 0]);
@@ -94,6 +94,39 @@ test("a busy provider gets two new tries, and the wait that it asks for", async 
   assert.deepEqual([inside.result.stop, inside.texts], [STOP_REASONS.DONE, ["Done."]]);
 });
 
+/** An answer whose connection breaks after the first words. The text of the error is the one of Firefox. */
+const broken = () => new Response(new ReadableStream({ start(out) {
+  out.enqueue(new TextEncoder().encode(sse([piece({ content: "Ha" })])));
+  setTimeout(() => out.error(new TypeError("Error in input stream")), 5);
+} }), { headers: { "content-type": "text/event-stream" } });
+test("a connection that breaks in an answer gets new tries, and a server that is not there gets none", async () => {
+  const back = await turn(openaiProvider({}), [broken, answer]);
+  assert.deepEqual([back.result.stop, back.texts, back.waits], [STOP_REASONS.DONE, ["Done."], [2000]]);
+  const never = await turn(openaiProvider({}), [broken, broken, broken]);
+  assert.equal(never.result.stop, STOP_REASONS.ERROR);
+  const text = troubleText(never.result.trouble, "m");
+  assert.match(text, /^The connection broke while the answer came in/);
+  assert.doesNotMatch(text, /provider says/);
+  const absent = await turn(openaiProvider({}), [() => { throw new TypeError("Failed to fetch"); }]);
+  assert.deepEqual([absent.result.stop, absent.waits.length], [STOP_REASONS.ERROR, 0]);
+});
+
+test("a new try waits until the page is in sight again", async () => {
+  const page = Object.assign(new EventTarget(), { hidden: true });
+  let done = false;
+  const wait = backAgain(null, page, { onLine: true }).then(() => { done = true; });
+  await new Promise((go) => setTimeout(go, 5));
+  assert.equal(done, false);
+  page.hidden = false;
+  page.dispatchEvent(new Event("visibilitychange"));
+  await wait;
+  const stop = new AbortController();
+  page.hidden = true;
+  const stopped = backAgain(stop.signal, page, { onLine: true });
+  stop.abort();
+  await stopped;
+});
+
 test("a failed call in plain words", () => {
   const body = JSON.stringify({ error: { message: "Provider returned error", code: 503,
     metadata: { raw: JSON.stringify({ error: { message: "content safety screening is temporarily unavailable" } }), provider_name: "N" } } });
@@ -102,7 +135,7 @@ test("a failed call in plain words", () => {
   assert.doesNotMatch(text, /[{}]|503/);
   assert.match(troubleText({ status: 401, body: "" }), /did not accept the key/);
   assert.match(troubleText({ status: 429, body: '{"error":{"message":"E","metadata":{"raw":"slow down"}}}' }, "m"), /limit\. The provider says: “slow down”/);
-  assert.match(troubleText({ message: "Failed to fetch" }), /failed.*Failed to fetch/);
+  assert.match(troubleText({ message: "Failed to fetch" }), /failed.*The browser says: “Failed to fetch”/);
 });
 
 test("the words of each phase", () => {
@@ -113,5 +146,6 @@ test("the words of each phase", () => {
   assert.equal(say({ phase: "call", name: "edit_source" }), "write: Writing a change of the program");
   assert.equal(say({ phase: "tool", name: "screenshot" }), "work: Working looks at the model");
   assert.equal(say({ phase: "retry", until: 3500 }, 1000), "wait: The model is busy tries again in 3 s");
+  assert.equal(say({ phase: "retry", until: 1000, broke: true }, 9000), "wait: The connection broke tries again");
   assert.equal(say({ phase: "tool", name: "check", stops: true }), "wait: Stopping after this step");
 });

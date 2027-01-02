@@ -20,44 +20,17 @@
  * LOCK IN does, and checks that copy before it builds the cell.
  */
 
-/**
- * Half the cores, from 1 to 3. The other half stays with the page, the live
- * build and the renderer, and each worker holds its own wasm memory.
- */
-export function poolSize(cores = globalThis.navigator?.hardwareConcurrency || 2) {
-  return Math.min(3, Math.max(1, Math.floor(cores / 2)));
-}
+import coreWorkerUrl from "../core-worker.js?worker&url";
+import renderWorkerUrl from "./render-worker.js?worker&url";
+import { startWorker } from "../trusted.js";
+import { partWarning, poolSize, verdict } from "./verdict.js";
 
-/**
- * The checker's verdict on one cell's values: null, or the state and the reason.
- * `source` is the checked text; a rule's reason is its own source line.
- */
-export function verdict(diagnostics = [], source = "") {
-  const lines = source.split("\n");
-  const rules = diagnostics.filter((d) => d.code === "W-WHERE-REST")
-    .map((d) => (lines[d.line - 1] || "").replace(/#.*$/, "").trim() || d.msg);
-  if (rules.length) return { state: "refused", reason: rules.join("\n") };
-  const errors = diagnostics.filter((d) => d.severity === "error");
-  if (!errors.length) return null;
-  return { state: "failed", reason: errors.map((d) => `${d.code}: ${d.msg}`).join("\n") };
-}
+export { partWarning, poolSize, verdict };
 
-/** What a built cell must still say: the parts that are not in its image. */
-export function partWarning(drops = [], advisories = []) {
-  // the build reports what the compile dropped too, so each lost part is listed once
-  const lines = [
-    ...drops.map((d) => `${d.part}: ${d.message}`),
-    ...advisories.filter((a) => a.code === "E-DROP" && !drops.some((d) => d.message.endsWith(a.msg)))
-      .map((a) => `${a.parts[0]}: ${a.msg}`),
-  ];
-  return lines.length
-    ? `${lines.length} part${lines.length === 1 ? "" : "s"} missing. ${lines.join(" · ")}` : "";
-}
-
-/** One core worker that holds one request at a time. `module` is a compiled wasm module, or null. */
-export function coreClient(onCrash, module = null) {
-  const worker = new Worker(new URL("../core-worker.js", import.meta.url), { type: "module" });
-  if (module) worker.postMessage({ op: "init", module });
+/** One core worker that holds one request at a time. `module` is what `sharedModule` answers. */
+export function coreClient(onCrash, module) {
+  const worker = startWorker(coreWorkerUrl);
+  worker.postMessage({ op: "init", module });
   let waiting = null;           // a pool worker holds one request at a time
   const settle = (reply) => {
     const w = waiting;
@@ -132,7 +105,7 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs, di
     onCell(index, state);
   };
 
-  const painter = new Worker(new URL("./render-worker.js", import.meta.url), { type: "module" });
+  const painter = startWorker(renderWorkerUrl);
   const fatal = (error) => {
     for (const index of [...open])
       close(index, { state: "failed", reason: `the sheet cannot draw here: ${error}` });

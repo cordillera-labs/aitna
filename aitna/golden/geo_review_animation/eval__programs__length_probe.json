@@ -1,6 +1,20 @@
 {
   "advisories": [
     {
+      "code": "I-GAP",
+      "parts": [
+        "a11"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-GAP",
+      "parts": [
+        "a12"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "W-FLOAT",
       "parts": [
         "a02"
@@ -60,20 +74,6 @@
       "code": "W-FLOAT",
       "parts": [
         "a10"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "a11"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "a12"
       ],
       "suppressed": false
     },

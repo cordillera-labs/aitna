@@ -1,10 +1,10 @@
 {
-  "brotli_bytes": 2630737,
-  "wasm_opt_bytes": 10367570,
+  "brotli_bytes": 2636359,
+  "wasm_opt_bytes": 10393867,
   "toolchain": {
     "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
     "wasm_bindgen": "0.2.129",
     "wasm_opt": "134"
   },
-  "date": "2027-01-01"
+  "date": "2027-01-02"
 }

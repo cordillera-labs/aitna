@@ -383,6 +383,8 @@ t = shape {
   part core = sphere(0.2)
 }
 """
+HIDDEN_HELD = HIDDEN.replace("sphere(0.2)\n", "sphere(0.2)\n  joint turn = hinge core to:(axis(segment((0, 0, -1), (0, 0, 0)))) "
+                             "-> a: angle in 0..1\n")
 
 # --- empty: a boolean that removes everything (B fully contains A) → 0-vertex part.
 # The good part builds; the annihilated one must be flagged, not silently vanish.
@@ -1779,6 +1781,36 @@ LINE_CONTACT = (
 )
 
 
+FREE = ("W-FLOAT", "I-GAP")             # the part touches nothing
+# The neighbour of a part that touches nothing (`review.rs::float_advisories`).
+NEIGHBOUR = (
+    ("a gap of 49 mm", "part frame = cube((5, 1, 1))\n  part x = cube(1) |> move((0, 1.049, 0))",
+     "I-GAP", "stands 49.0 mm from 'frame'"),
+    ("a gap of 51 mm", "part frame = cube((5, 1, 1))\n  part x = cube(1) |> move((0, 1.051, 0))",
+     "W-FLOAT", "the nearest part is 'frame', 51.0 mm away"),
+    ("the first of two that are as near", "part a = cube(1)\n  part x = cube(1) |> move((1.02, 0, 0))\n"
+     "  part b = cube(1) |> move((2.04, 0, 0))", "I-GAP", "stands 20.0 mm from 'a'"),
+    ("a part inside a solid", "part frame = cube(1)\n  part x = cube(0.2)", "W-BURIED", "is inside 'frame'"),
+    ("a part inside clear glass", "part frame = cube(1)\n  part x = cube(0.2)\n"
+     "  finish frame with: material(base_colour: (0.5, 0.5, 0.5), transmission: 0.9)", None, ""),
+    ("a part inside a clear shell", "part frame = cube(1)\n  part x = cube(0.2)\n"
+     "  finish frame with: material(base_colour: (0.5, 0.5, 0.5), alpha: 0.4)", None, ""),
+)
+
+
+def test_neighbour():
+    """A part that touches nothing gives its gap, or the fact that it is in the air or buried."""
+    for name, body, code, says in NEIGHBOUR:
+        Rnd.clear_scene()
+        nodes = parse(f"t = shape {{\n  part ground = cube(1) |> move((0, 0, -9))\n  {body}\n}}\n")
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        objs, _ = Rnd.build(nodes, {})
+        got = [(a["code"], a["msg"]) for a in Rnd.relation_advisories(Rnd.main_shape(nodes), objs, False)
+               if a["parts"] == ["x"]]
+        ok = len(got) == 1 and got[0][0] == code and says in got[0][1] if code else not got
+        (PASS if ok else FAIL).append(f"neighbour: {name}: {got}")
+
+
 def test_contact():
     """Contact is touch or overlap at each size of the model, and a gap is a gap. The Rust
     twins are in `review.rs`."""
@@ -1796,12 +1828,12 @@ def test_contact():
             ("a sheet 0.5 mm over it", block, "disc(0.1) |> move((0, 0, 0.0005))", True)):
         for k in (1.0, 0.01, 100.0):
             got = _relations(CONTACT.format(a=a, x=x, k=k))
-            (PASS if (("W-FLOAT", ["x"]) in got) == floats else FAIL).append(
+            (PASS if any(c in FREE and p == ["x"] for c, p in got) == floats else FAIL).append(
                 f"contact: {name} at {k}: {got}")
     for name, a, x, touch in LINE_CONTACT:
         got = _relations(f"t = shape {{\n  part a = {a}\n  part x = {x}\n}}\n")
-        want = ["I-LOOSE"] if touch else ["W-FLOAT"]
-        (PASS if [c for c, _ in got] == want else FAIL).append(f"contact: {name}: {got}")
+        want = ("I-LOOSE",) if touch else FREE
+        (PASS if len(got) == 1 and got[0][0] in want else FAIL).append(f"contact: {name}: {got}")
     # the mesh of the rail is inside the arc between two of its points
     for at in (45.0, 45.5, 45.94, 46.4, 46.9, 47.3, 47.8):
         got = _relations("t = shape {\n  part rail = sweep(quad(0.02, 0.02)) along arc((0, 0, 0), 1, 0°, 90°)\n"
@@ -1811,7 +1843,7 @@ def test_contact():
              "-> a: angle in 0..1\n")
     for name, joint, want in (("holds the hub, and not the rim", hinge, ["w__rim"]),
                               ("is absent", "", ["w__hub", "w__rim"])):
-        got = [p[0] for c, p in _relations(HELD.format(joint=joint)) if c == "W-FLOAT"]
+        got = [p[0] for c, p in _relations(HELD.format(joint=joint)) if c in FREE]
         (PASS if got == want else FAIL).append(f"contact: a hinge with play {name}: {got}")
     # a joint lifts trays of loose tiles: one row for the copies of each part
     tray = ("tray = shape {\n  part tiles = linear(count: 3, offset: (0.2, 0, 0)) of { cube(0.1) }\n"
@@ -8379,6 +8411,7 @@ def main():
     test_lean()
     test_many_pieces()
     test_contact()
+    test_neighbour()
     test_overlap_not_asked()
     test_clash_not_asked()
     test_clash_baseline()
@@ -8441,11 +8474,13 @@ def main():
           "standard", present=["I-CARRY"])
     check_carry_pre_wrap_top("a containment-only guard swallowed the wide part",
                              CARRY_WIDE_TOP, "standard")
-    check("hidden fires for an enclosed part (intensive)", HIDDEN, "intensive",
-          present=["I-HIDDEN"])
+    check("an enclosed part that nothing holds is buried, and gives one row", HIDDEN, "intensive",
+          present=["W-BURIED"], absent=["I-HIDDEN", "W-FLOAT"])
+    check("hidden fires for an enclosed part that a joint holds", HIDDEN_HELD, "intensive",
+          present=["I-HIDDEN"], absent=["W-BURIED"])
     check("hidden silent for a rod between two beams of one part", HIDDEN_ROD,
           "intensive", absent=["I-HIDDEN"])
-    check("hidden not flagged in standard tier", HIDDEN, "standard",
+    check("hidden not flagged in standard tier", HIDDEN_HELD, "standard",
           absent=["I-HIDDEN"])
     check("empty fires when a boolean annihilates a part", EMPTY_ANNIH, "standard",
           present=["W-EMPTY"])

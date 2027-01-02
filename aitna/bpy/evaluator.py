@@ -7691,6 +7691,18 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
             print(f"  ! joint '{st.name}' mount skipped: {type(e).__name__}: {e}")
             continue
 
+    # A layout on a face of a seated part is a passenger of that part. The copies were laid
+    # on the host as it is DRAWN, before its seat, so an identity local seat takes them along
+    # in the fold below. `seat_parent` is not `graph.attach_parent`: the wire records this
+    # host as a site host.
+    seat_parent = dict(graph.attach_parent)
+    sites = relation_resolution.distribution_site_hosts(sd)
+    while ride := [(m, h) for m, h in sites.items() if m not in graph.local_attach_mats
+                   and m not in graph.attach_parent and h in graph.local_attach_mats]:
+        for member, host in ride:
+            graph.local_attach_mats[member] = G.Mat4()
+            seat_parent[member] = host
+
     stack = set()
 
     def world_attach_mat(name):
@@ -7702,7 +7714,7 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
             raise EvalError(f"cyclic attach ancestry involving '{name}'")
         stack.add(name)
         mat = graph.local_attach_mats[name]
-        parent = graph.attach_parent.get(name)
+        parent = seat_parent.get(name)
         if parent in graph.local_attach_mats:
             mat = world_attach_mat(parent) @ mat
         graph.world_attach_mats[name] = mat

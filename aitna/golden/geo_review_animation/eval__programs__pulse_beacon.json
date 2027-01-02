@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
+      "code": "W-BURIED",
       "parts": [
         "feet"
       ],
@@ -18,13 +18,6 @@
       "code": "W-FLOAT",
       "parts": [
         "dome"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "feet"
       ],
       "suppressed": false
     },

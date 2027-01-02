@@ -2850,6 +2850,13 @@ part of that instance, and a member mounted there moves with that part:
 - The walk goes from host to host and stops at the nearest joint, so a chain of
   mounts accumulates.
 
+**A face carries a layout.** A part that is a layout on a face of one host part (a distribution
+site, `aitna_asset_ir.md`, "Seat hosts") is a passenger of that host. The copies are laid on the
+host as it is drawn. The seat of the host, from an `attach` or a seating joint, then takes them
+along, and so does a joint that moves the host. A pipe after the layout is part of the drawing,
+so it turns with the host. This holds for a layout on a layout, and for a host that is an
+instance. An `attach` or a joint of the layout itself wins.
+
 If a rebuilt target frame mixes evidence from MULTIPLE host parts, the attach is
 malformed (`E-REL-AMBIG`): static membership needs one clear parent part.
 

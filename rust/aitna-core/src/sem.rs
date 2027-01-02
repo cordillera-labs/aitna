@@ -3245,7 +3245,7 @@ at,
     /// attached shape) depends on a joint's moving target but sits outside the
     /// resolved membership chain, so the rig will not carry it. The joint set here
     /// is WIDER than I-MOUNT's — ANY surviving joint kind with a bare-Name `of`.
-    /// `structurally_carried` walks the `attach_parent` seat graph: an x already
+    /// `structurally_carried` walks the seat hosts (`relations::seat_host_map`): an x already
     /// inside the target subtree, or whose seat-ancestry reaches it, IS carried
     /// (and a None/empty subject is vacuously carried).
     ///
@@ -3255,7 +3255,8 @@ at,
     /// runs the parts loop.
     fn suggest_carry(&mut self, body: &[Stmt]) {
         let rel = relations::analyze_shape_relations(body);
-        let attach_parent = &rel.attach_parent;
+        // a layout on a face rides its host
+        let hosts = relations::seat_host_map(body);
         // Surviving joints (ANY kind) with a bare-Name `of`: (name, target).
         let js: Vec<(&str, &str)> = body
             .iter()
@@ -3301,17 +3302,11 @@ at,
             }
             let mut cur = x.to_string();
             let mut seen: HashSet<String> = HashSet::new();
-            while attach_parent.contains_key(&cur) && !seen.contains(&cur) {
-                seen.insert(cur.clone());
-                match attach_parent.get(&cur).and_then(Clone::clone) {
-                    Some(parent) => {
-                        cur = parent;
-                        if sub.contains(&cur) {
-                            return true;
-                        }
-                    }
-                    None => break,
+            while let Some(host) = hosts.get(&cur).filter(|_| seen.insert(cur.clone())) {
+                if sub.contains(host) {
+                    return true;
                 }
+                cur = host.clone();
             }
             false
         };

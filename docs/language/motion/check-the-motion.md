@@ -47,7 +47,7 @@ part stop = box((0.15, 0.015, 0), (0.18, 0.045, 0.11))
 - **A part that starts inside a solid and comes out is `W-CLASH`:** a lens in a cap, a piston in a block. Cut the opening with `∖`. A pin that always stands in
   its hole gives no message.
 - `W-SEAT` says that the pivot is far from the part: the part was not drawn at its joint.
-- `W-FLOAT` says that a part touches nothing.
+- `W-FLOAT` says that nothing is near a part. `I-GAP` gives the gap to the nearest part, and a clearance is no fault.
 - If a message is not a fault here, write `# aitna-ignore: W-FLOAT` at the end of the line of the part that it names.
 - **Look at the pose at rest yourself.** If a part with a joint already stands inside another part at rest, the review says nothing, also when
   the joint has an `animate`. A joint with no `animate` is not played at all.

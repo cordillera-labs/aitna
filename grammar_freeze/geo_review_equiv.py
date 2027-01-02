@@ -183,7 +183,7 @@ os.environ.setdefault("AITNA_CLASH_SAMPLES", f"12,{BOX_SAMPLES}")
 
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
-STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-RAIL-SCALE", "W-SEAT",
+STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "I-GAP", "W-BURIED", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-RAIL-SCALE", "W-SEAT",
                   "W-CUT-WIDE", "W-CUT-NARROW", "W-CUT-MISS", "I-SWEEP-MERGE", "W-GRAIN-ACROSS",
                   "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY", "W-IGNORE")
 
@@ -1032,6 +1032,8 @@ def port_advisories(env: dict) -> list:
     for a in env.get("advisories", []) + env.get("silenced", []):
         if a["code"] == "W-OVERLAP" and env.get("overlap_pairs") is not None:
             a = dict(a, pairs=[p for p in env["overlap_pairs"] if set(p[:2]) == set(a["parts"])])
+        if a["code"] == "I-HAND-PLACED":      # an `I-LOOSE` with a repair: only the port writes one
+            a = dict(a, code="I-LOOSE")
         out.append(a)
     return out
 

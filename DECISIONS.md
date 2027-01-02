@@ -396,6 +396,29 @@ The branching history of a design ("the edit tree") is part of the open editor.
 WHY: one editor that finds out at run time what its host gives needs no second code base, and each
 host can develop at its own speed.
 
+## A model connection is an API key in the browser, from one table of providers (RULED 2027-01-01)
+
+The chat has a list of connections, and a wizard adds one. It offers API keys only, and no sign-in. Each provider is
+one row of `ide/src/agent/catalog.js`, and the page policy names one origin for each row. The model list is the live
+list of the provider, and the repository keeps only a few recommended ids and the Claude prices. A key goes only to
+the address that it was entered for.
+
+NVIDIA refuses web pages. The editor therefore accepts a pass-through that its host offers on the same origin
+(`/via`, the README of `ide/`), and the page tells the visitor that the key goes through the host.
+
+WHY: a list of models in the source is old after a month. A same-origin path needs no new host in the policy, and
+the editor stays complete when the host offers nothing.
+
+## The editor accepts no string as markup, and its workers reach no host (RULED 2027-01-01)
+
+The page policy requires Trusted Types, with ONE policy in `ide/src/trusted.js`. It passes only templates of our own
+source and workers of our own bundle, and it has no default policy. The reference documents become nodes
+(`src/docs/render.js`), not HTML text. Each worker has a policy of its own with no host in it. A visitor cannot add a host
+to the policy of the page.
+
+WHY: visitors put API keys into the page. The list of hosts cannot stop code that runs in it, so the
+page must refuse such code. The compiler is the part that reads strange input, and it needs no network.
+
 ## The viewer has a compiler bundle of its own, and shares its code with the editor (RULED 2026-12-30)
 
 `<aitna-view>` stands in the pages of other people, so each byte that a visitor cannot use costs them time. The cargo
@@ -7803,3 +7826,35 @@ a cut, a `round` or a `∪` before the bend, has such a proof. A path in space d
 **A place reads the same box (derived 2027-01-01).** `@ center`, `about: center`, a face, a layout on a face and the next copy of a `chain`
 read the proven box. For a shape with no proof they read limits that can be too wide (`extent::place_box`), because these words had an
 answer for each shape before, and an error would refuse programs that are right. No model of the corpus moved by more than the last bits.
+
+## A gap between two parts is a fact, and not a fault (2027-01-01)
+
+A part that touches nothing and that nothing holds gives one of three codes.
+
+- **`W-FLOAT`**, a warning: nothing is near the part, so it hangs in the air.
+- **`I-GAP`**, information: it stands beside another part. The row gives the distance and says that a clearance
+  is correct. WHY: the old row told the author to close each seam and each running fit. A message that calls a
+  correct mechanical part wrong is the worst kind of error, because an agent believes it.
+- **`W-BURIED`**, a warning: it is inside another solid. "It floats free" was false there. The row takes the
+  place of `I-HIDDEN` for this part. `I-HIDDEN` stays for a part that an `attach` or a joint holds, such as a
+  mechanism in a closed housing. A part behind a clear material is in sight, and gives no row.
+- **Three codes, and not one code with two letters.** An `# aitna-ignore` for one fact must not hide another.
+- **Near is a gap of at most 5 % of the longest side of the smaller of the two parts** (`review.rs::GAP_REL`).
+  On the corpus the gaps have no empty band, so no limit separates a clearance from a fault. For that reason the
+  row of `W-FLOAT` names the nearest part and the distance too.
+- Two neighbours at the same distance (1e-4 of it) give the first one in the program, so the two kernels agree.
+
+## A place typed by hand gets the lines that bind it (derived 2027-01-02)
+
+`I-HAND-PLACED` is information of the animation tier. A part meets another one only because the literals of its `move` fit the two
+sizes of today. The row takes the place of the `I-LOOSE` of that pair.
+
+- **The proof is a program.** The review writes the `attach` line, compiles the new program, and compares the part vertex by vertex
+  (`review/placed.rs`). It speaks only if nothing moved (1e-5 of the part). So the advice is a line to paste and not a guess.
+- **Equal numbers in the text are no proof.** A count over the corpus gave 53 pairs of equal literals in a shape and a placement, and
+  most were equal by accident. The geometry gave 15 rows in 450 programs, and each is a true contact.
+- **Silent for a `move` with a name in it.** The name can be a size that both parts share, and then the contact is computed.
+- **The guest is the part that stands on the other one.** A plate that its author lifts to z = 0 is the host. A part between two others
+  gets one seat, on the lower one.
+- **Both parts need a flat face in the plane.** A cylinder that lies on a plate meets it in a line, and no face seats it.
+- **Only the Rust kernel has it.** The reference gives the `I-LOOSE` of the same pair, and the differential compares the two as one fact.

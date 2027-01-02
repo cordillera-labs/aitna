@@ -3189,6 +3189,27 @@ fn attach_seat_pass(
         }
     }
 
+    // ---- a layout on a face of a seated part is a passenger of that part ----
+    //
+    // The copies were laid on the host as it is DRAWN, before its seat. An identity local
+    // seat takes them along in the fold below, as the copies of a distributed `attach`.
+    // `seat_parent` is not `rel.attach_parent`: the wire records this host as a site host.
+    let mut seat_parent = rel.attach_parent.clone();
+    let sites: BTreeMap<String, String> = relations::distribution_site_hosts(body).into_iter().collect();
+    loop {
+        let ride: Vec<_> = sites
+            .iter()
+            .filter(|(m, h)| !local.contains_key(*m) && !rel.attach_parent.contains_key(*m) && local.contains_key(*h))
+            .collect();
+        if ride.is_empty() {
+            break;
+        }
+        for (member, host) in ride {
+            local.insert(member.clone(), Mat4::IDENT);
+            seat_parent.insert(member.clone(), Some(host.clone()));
+        }
+    }
+
     // ---- fold + bake (`evaluator.py:4258–4266`) ----
     let mut stack: HashSet<String> = HashSet::new();
     // parts the bake MOVES out of the frame they were built in — the input to the
@@ -3202,7 +3223,7 @@ fn attach_seat_pass(
         if !local.contains_key(&name) {
             continue;
         }
-        let mat = world_attach_mat(&name, &local, &rel.attach_parent, &mut memo, &mut stack)?;
+        let mat = world_attach_mat(&name, &local, &seat_parent, &mut memo, &mut stack)?;
         seats.extend(landed.iter().filter(|s| s.part == name).map(|s| {
             let c = Contact { point: s.point, normal: s.normal }.posed(&mat);
             let host = rel.attach_parent.get(&name).cloned().flatten();

@@ -1,6 +1,13 @@
 {
   "advisories": [
     {
+      "code": "I-GAP",
+      "parts": [
+        "valve"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "I-LOOSE",
       "parts": [
         "cradles",
@@ -85,13 +92,6 @@
       "parts": [
         "straps",
         "tank_right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "valve"
       ],
       "suppressed": false
     },

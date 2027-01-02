@@ -1,14 +1,7 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
-      "parts": [
-        "slab"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
+      "code": "W-BURIED",
       "parts": [
         "slab"
       ],

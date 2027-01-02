@@ -7,24 +7,36 @@ const parse = (text) => { try { return JSON.parse(text); } catch { return null; 
 
 /** The innermost message: OpenRouter puts the error of the real provider in `metadata.raw`. */
 export function innerMessage(body) {
-  const error = (typeof body === "string" ? parse(body) : body)?.error;
+  const read = typeof body === "string" ? parse(body) : body;
+  const error = (Array.isArray(read) ? read[0] : read)?.error;      // Gemini puts the error in a list
   if (typeof error === "string") return error;
   const raw = error?.metadata?.raw;
   const deep = raw && (innerMessage(raw) || (typeof raw === "string" && !parse(raw) ? raw : ""));
   return deep || error?.message || "";
 }
 
+/** Is an answer about the key? Some providers quote a part of the key in it, so nobody sees its text. Gemini and xAI answer 400. */
+export const aboutKey = (status, text = "") => [401, 403, 407].includes(status) || (status === 400 && /api.?key|credential/i.test(text));
+
+/** A server that refuses a call because its model has no tools. OpenRouter says 404, the others 400 or 422. */
+const NO_TOOLS = /\b(tools?|function[ _-]?call\w*)\b[^.]{0,60}\b(not|n't|no|un)[ -]?(be )?(support|enabled|available|allowed)|(not|n't) support[^.]{0,40}\b(tools?|function)|no endpoints[^.]*\btool|enable-auto-tool-choice/i;
+
 /** `{ status, body, message }` of a failed call, and the model, as a text for the visitor. */
-export function troubleText({ status = 0, body = "", message = "" } = {}, model = "") {
-  const said = (innerMessage(body) || message).replace(/\s+/g, " ").trim().slice(0, 200);
-  const why = status === 401 ? "The provider did not accept the key. Open **settings** and enter another one."
+export function troubleText({ status = 0, body = "", message = "", broke = false } = {}, model = "") {
+  const said = aboutKey(status) ? "" : (innerMessage(body) || message).replace(/\s+/g, " ").trim().slice(0, 200);
+  const why = [400, 404, 422].includes(status) && NO_TOOLS.test(said)
+    ? `The model \`${model}\` takes no tools, and the agent changes a design only through tools. Choose another model at the top of the chat.`
+    : status === 401 ? "The provider did not accept the key (401). Open **settings**, and edit the connection to enter another one."
     : status === 402 ? "The account has no credit left, or the key reached its limit."
-    : status === 403 ? "The provider refused this request."
+    : status === 403 ? "The provider refused this request (403): the key has no right to it, or the provider does not serve it here."
+    : status === 407 ? "A proxy between this page and the provider asks for a sign-in (407)."
     : status === 404 ? `The provider has no model with the name \`${model}\`. Choose another one in **settings**.`
     : status === 429 ? "The model is busy, or you reached its limit."
     : PASSES.has(status) ? "The model is not available at this moment."
+    : status === 400 && !said ? "The provider refused this request (400). The key can be wrong."
+    : broke ? "The connection broke while the answer came in, and new tries did not help. Check the network, and press **try again**."
     : "The call to the model failed.";
   const free = (status === 429 || status >= 500) && /free$/.test(model)
     ? " Many people share the free models. Another model in **settings** is more reliable." : "";
-  return `${why}${free}${said ? ` The provider says: “${said}”` : ""}`;
+  return `${why}${free}${said && !broke ? ` ${status || body ? "The provider" : "The browser"} says: “${said}”` : ""}`;
 }

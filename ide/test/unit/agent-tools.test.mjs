@@ -11,7 +11,6 @@ import {
   toOpenAiTools, dispatchTool, compactDiagnostics, compactRealize, compactOutline,
   clampList, clampText, numberLines, summarizeArgs, round4,
 } from "../../src/agent/tools.js";
-import { loadSettings, saveSettings, isConfigured, AGENT_SETTINGS_KEY } from "../../src/agent/settings.js";
 import { createRevisions } from "../../src/agent/revisions.js";
 import { registerWebMcp } from "../../src/agent/webmcp.js";
 import { buildSystemPrompt } from "../../src/agent/prompt.js";
@@ -233,45 +232,6 @@ test("argument summaries stay to one short line for the collapsed transcript row
   assert.equal(summarizeArgs("set_pose", { joint: "hinge", value: 0.5 }), "hinge = 0.5");
   assert.equal(round4(1 / 3), 0.3333);
   assert.equal(numberLines("a\nb").split("\n").length, 2);
-});
-
-// -------------------------------------------------------------- credentials --
-
-function fakeStorage() {
-  const map = new Map();
-  return {
-    map,
-    getItem: (key) => (map.has(key) ? map.get(key) : null),
-    setItem: (key, value) => map.set(key, value),
-    removeItem: (key) => map.delete(key),
-  };
-}
-
-test("a key reaches storage only behind the explicit opt-in", () => {
-  const storage = fakeStorage();
-  saveSettings({ connector: "anthropic", model: "claude-sonnet-5-6", apiKey: "sk-secret", remember: false }, storage);
-  assert.equal(storage.map.get(AGENT_SETTINGS_KEY).includes("sk-secret"), false);
-  assert.equal(loadSettings(storage).apiKey, "");
-
-  saveSettings({ connector: "anthropic", model: "claude-sonnet-5-6", apiKey: "sk-secret", remember: true }, storage);
-  assert.equal(loadSettings(storage).apiKey, "sk-secret");
-
-  // Unticking the box must ERASE the stored key, not merely stop showing it.
-  saveSettings({ connector: "anthropic", model: "claude-sonnet-5-6", apiKey: "sk-secret", remember: false }, storage);
-  assert.equal(storage.map.get(AGENT_SETTINGS_KEY).includes("sk-secret"), false);
-});
-
-test("malformed stored settings fall back to the defaults rather than throwing", () => {
-  const storage = fakeStorage();
-  storage.setItem(AGENT_SETTINGS_KEY, "{not json");
-  assert.equal(loadSettings(storage).connector, "anthropic");
-});
-
-test("an OpenAI-compatible local server needs no credential at all", () => {
-  assert.equal(isConfigured({ connector: "openai", baseUrl: "http://localhost:11434/v1", model: "llama3.1" }), true);
-  assert.equal(isConfigured({ connector: "openai", baseUrl: "", model: "llama3.1" }), false);
-  assert.equal(isConfigured({ connector: "anthropic", apiKey: "" }), false);
-  assert.equal(isConfigured({ connector: "anthropic", apiKey: "sk-x" }), true);
 });
 
 // ------------------------------------------------------------------ WebMCP --

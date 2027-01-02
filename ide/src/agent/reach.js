@@ -39,7 +39,7 @@ export function canReach(sources, url, selfOrigin) {
 
 export function unreachableMessage(baseUrl) {
   return `This copy of the editor cannot reach \`${baseUrl}\`: its security policy lists the hosts `
-    + "that the page can call. These work: **OpenRouter** (many models), `https://api.openai.com/v1`, "
-    + "or a model server on your computer at `http://localhost:…` or `http://127.0.0.1:…`. "
+    + "that the page can call. The providers of the list work, and a model server on your computer at "
+    + "`http://localhost:…` or `http://127.0.0.1:…`. "
     + "To use another host, run the editor yourself and add the host to `ide/public/_headers`.";
 }

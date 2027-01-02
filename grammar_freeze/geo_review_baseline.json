@@ -3,6 +3,8 @@
   "codes": [
     "W-EMPTY",
     "W-FLOAT",
+    "I-GAP",
+    "W-BURIED",
     "W-ZFIGHT",
     "I-SEAT-APPROX",
     "W-LOFT-CROSS",

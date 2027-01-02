@@ -1,5 +1,5 @@
-"""When do two parts touch? The contact graph that `W-FLOAT` and `I-LOOSE` read, and the
-piece count.
+"""When do two parts touch? The contact graph that `W-FLOAT` and `I-LOOSE` read, the
+piece count, and the neighbour of a part that touches nothing.
 
 THE CONTRACT is the module note of `rust/aitna-core/src/review/contact.rs`. Two parts touch
 when a triangle of each is within what the two MESHES lose there: the chord errors of the
@@ -176,6 +176,66 @@ def measure(objs):
                     touch.setdefault(b.owner, set()).add(a.owner)
     return {"pieces": len({find(i) for i in range(len(bodies))}), "islands": len(bodies),
             "part_touch": touch}
+
+
+GAP_REL = 0.05                          # `review.rs`: the gap of a neighbour (`I-GAP`)
+TIE = 1e-4                              # `contact.rs`: two distances that count as equal
+
+
+def _gap(a, b, most):
+    """The distance of the surfaces of two parts (lists of islands), when it is below `most`."""
+    best = most
+    for x in a:
+        for y in b:
+            if math.dist((0, 0, 0), [max(0.0, x.lo[d] - y.hi[d], y.lo[d] - x.hi[d])
+                                     for d in range(3)]) >= best:
+                continue
+            x1, y1 = (x, y) if len(x.tris) <= len(y.tris) else (y, x)
+            for v in {tuple(v) for t in x1.tris for v in t}:       # a first bound, so the search is short
+                hit = y1.tree.find_nearest(Vector(v))
+                if hit[0] is not None:
+                    best = min(best, hit[3] * (1.0 + 1e-6) + 1e-12)
+            for i, t in enumerate(x1.tris):
+                for _c, _n, j, _d in y1.tree.find_nearest_range(x1.mid[i], x1.rad[i] + best):
+                    best = min(best, _tri_dist(t, y1.tris[j]))
+    return best if best < most else None
+
+
+def near(objs, name, bodies, beside):
+    """`(part, distance)` of the nearest other part (`contact.rs::first_near`), or None. With `beside`,
+    only a part counts whose gap is at most `GAP_REL` of the longest side of the smaller of the two."""
+    def of(n):
+        if n not in bodies:
+            bodies[n] = _bodies(next(o for o in objs if o.name == n))
+        return bodies[n]
+
+    def box(n):
+        return ([min(b.lo[d] for b in of(n)) for d in range(3)], [max(b.hi[d] for b in of(n)) for d in range(3)])
+
+    def side(b):
+        return max(h - l for l, h in zip(*b))
+    if not of(name):
+        return None
+    lo, hi = box(name)
+    ask = []
+    for k, o in enumerate(objs):
+        if o.name == name or not of(o.name):
+            continue
+        l, h = box(o.name)
+        most = GAP_REL * min(side((lo, hi)), side((l, h))) if beside else math.inf
+        least = math.dist((0, 0, 0), [max(0.0, lo[d] - h[d], l[d] - hi[d]) for d in range(3)])
+        if least <= most:
+            ask.append((least, k, o.name, most))
+    found, best = [], math.inf
+    for least, k, n, most in sorted(ask):
+        limit = best * (1.0 + TIE)
+        if least > limit:
+            break
+        d = _gap(of(name), of(n), min(limit, most) * (1.0 + 1e-6))
+        if d is not None:
+            best = min(best, d)
+            found.append((k, n, d))
+    return next(((n, d) for k, n, d in sorted(found) if d <= best * (1.0 + TIE)), None)
 
 
 ROUND, ALONG = 8, 64                    # `contact.rs`: directions, and points on the axis

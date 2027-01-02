@@ -404,15 +404,59 @@ The chat tab drives the editor with a model that the visitor connects. The loop
 runs in the page, and no server of ours takes part. `src/agent/` holds it. The
 editor works without a model.
 
-| connector | what the visitor gives | where the requests go |
-|---|---|---|
-| Anthropic | an API key | `api.anthropic.com` |
-| OpenRouter | a sign-in (**Connect OpenRouter**), or a pasted key | `openrouter.ai` |
-| OpenAI-compatible | a base URL, and a key if the server needs one | the base URL; blank is `api.openai.com` |
+**AI connections.** The button **connect** (later **settings**) opens the list of the connections. Each row has a
+name, the provider, the model and the last four characters of the key, with **use**, **edit** and **remove**.
+**Add connection** opens a wizard with four steps: the provider, the key, the model, the name. The page tests the
+key: it loads the list of models of the provider. The model at the top of the chat is a button. It opens the
+models of all connections, and one click changes the model, or the connection and the model. Each list stays in
+memory. No request for a list goes out before somebody opens the wizard or that button.
 
-The key is in memory only. The browser stores it only when the visitor selects
-"remember this key". A key goes only to the provider that it came with. No share
-link and no export holds it.
+**What a model takes.** Each row of a list says `images`, `text only` or `images: not stated`, and the other inputs (audio,
+video, files). The button **sees images** keeps the models that take images, because the agent looks at pictures of its
+work. Anthropic, OpenRouter, Mistral, DeepSeek and Hugging Face say it in their lists. The editor asks Ollama, LM Studio
+and xAI at a second address. The other providers say nothing, so `src/agent/sight.js` holds a short table from their
+documentation. The word of a provider wins over the table. A model in use that takes no images has the mark `text only`
+at the top of the chat.
+
+| provider | where the requests go |
+|---|---|
+| Anthropic | `api.anthropic.com` |
+| OpenAI | `api.openai.com` |
+| OpenRouter | `openrouter.ai` |
+| Google Gemini | `generativelanguage.googleapis.com` |
+| Groq | `api.groq.com` |
+| Mistral | `api.mistral.ai` |
+| DeepSeek | `api.deepseek.com` |
+| xAI | `api.x.ai` |
+| Together AI | `api.together.ai` |
+| Hugging Face | `router.huggingface.co` |
+| Cerebras | `api.cerebras.ai` |
+| NVIDIA | the host of the editor, when it offers a pass-through (below) |
+| Ollama, LM Studio, another server | `localhost` or `127.0.0.1` |
+
+`src/agent/broker.js` is the one module that holds the keys and sends a request with a key. The rest of the editor
+asks it for the connections, for the models of one, and for a chat request, and gets no key. `src/agent/catalog.js` is the one table of the providers, with the source of each fact. To add a provider, add a
+row there and its origin to `connect-src` in `public/_headers`. A unit test compares the two.
+
+**Keys.** The browser stores a key until the visitor removes the connection. "Remember the key in this browser" is on
+for a new connection. With it off, the key is in memory only, until a reload. The storage is plain text. A key goes only to the provider and the
+address that it was entered for, straight from the browser. Another address clears it. NVIDIA through a pass-through
+is the one exception: there the key and the chat go through the host of the editor, and the wizard says so. No
+chat, share link, export or error text holds a key.
+
+**A pass-through.** NVIDIA sends no CORS headers, so a web page cannot call its API. A host of the editor CAN offer
+a way on its own origin. The editor asks for it only when a visitor chooses NVIDIA. The contract:
+
+- `GET /via` answers JSON with a base path for each provider id: `{"nvidia": "/via/nvidia/v1"}`. A path starts with
+  one `/` and stays on the same origin. Every other answer means "no pass-through".
+- Under the base path are `GET /models` and `POST /chat/completions`, as `https://integrate.api.nvidia.com/v1` has
+  them, with the stream and with the header `Authorization: Bearer …` of the visitor.
+- An error of the pass-through itself is `{"error": {"message": "…"}}` with status 401, 403, 404, 405, 413 or 502.
+  The errors of NVIDIA pass through without a change.
+- The wizard promises that the host stores nothing. It also says that NVIDIA calls this API a trial service. A host that offers a pass-through must keep that promise.
+
+This repository has no such server. With no pass-through, the wizard shows two ways that work: NVIDIA models with a
+key of OpenRouter, or a server on the visitor's computer.
 
 **The line over the text box says what the agent does now**, with the time of the request and the stop button: it
 waits for the model, it thinks, it writes, or a tool works (`src/agent/status.js`). The answer comes as a stream
@@ -460,43 +504,47 @@ as a translucent card with its last picture, what it does now, and a stop button
 checkpoint. `src/agent/pool.js` gives the workers: at most half of the cores, and never more than 3, for the
 agents, the variation sheet and the pictures of the history together.
 
-**The OpenRouter sign-in** is OAuth with PKCE (`src/agent/openrouter.js`). The page
-goes to `openrouter.ai/auth` and comes back with a code. It removes the code from
-the address bar, and exchanges the code for a key. It saves the designs before it
-leaves, and opens the same design and the same chat again. The form asks for a
-spending limit on the key, and OpenRouter shows it to the visitor, who can change
-it. **disconnect** erases the key from the browser. The key stays valid at
-OpenRouter until the visitor deletes it there. The sign-in needs an `https` page or
-`localhost`.
+**The OpenRouter sign-in is not offered now.** The code of the sign-in (OAuth with PKCE,
+`src/agent/openrouter.js` and `sign-in.js`) stays, with its tests, and a key that came from it works.
 
-**Spend.** The tool shows an estimate, and stops at the limit that the visitor
-sets. For OpenRouter the estimate is the cost that OpenRouter states. For an
-OpenAI-compatible server there is no estimate, so the limit does not stop it.
+**Spend.** The tool shows an estimate, and stops at the limit that the visitor sets. The estimate uses the cost that
+OpenRouter states, and our price table for the Claude models (`src/agent/prices.js`). For all other models the page
+knows no price, so the limit cannot stop them. The list of the connections says so under the limit.
 
-**Hosts that the page can call.** The page policy (below) lets the hosted editor
-call `api.anthropic.com`, `api.openai.com`, `openrouter.ai`, and a server on
-`localhost` or `127.0.0.1` at any port. For another base URL the chat panel says so
-and sends nothing. A model server on your computer must also accept requests from
-the address of the editor (for Ollama, set `OLLAMA_ORIGINS`), and some browsers
-ask for your permission first. A browser does not let the policy name an IPv6
+**Hosts that the page can call.** The page policy (below) lets the hosted editor call the hosts of the table above,
+and a server on `localhost` or `127.0.0.1` at any port. For another address the wizard says so and sends nothing. A
+model server on your computer must also accept requests from the address of the editor (for Ollama, set
+`OLLAMA_ORIGINS`), and some browsers ask for your permission first. A browser does not let the policy name an IPv6
 address such as `[::1]`: use `localhost`.
 
 ## The page policy
 
-`public/_headers` sends a `Content-Security-Policy`, `Referrer-Policy: no-referrer`
-and `X-Content-Type-Options: nosniff`. Only the scripts of the bundle run, and the
-page calls only the hosts in `connect-src`. The comments in that file give the
-reason for each directive. `vite preview` serves the same headers
-(`tools/headers.mjs` reads the file), and `test/browser/page-policy.test.mjs` runs
-the editor under them. The dev server and the Python service do not send them.
+An API key is worth stealing, so the page is closed on purpose. `public/_headers` has all the headers, and its
+comments give the reason for each directive:
 
-**To add a host** to a copy that you run, add its origin to `connect-src` in
-`public/_headers`, for example `https://llm.example.org`, and build again. A host
-that does not read `_headers` must send the three headers itself.
+- **Only the bundle runs.** `script-src` allows no inline script and no `eval`.
+- **Trusted Types.** The browser refuses a plain string as markup or as the address of a worker. `src/trusted.js`
+  has the one policy of the page: templates of our own source (the tag `html`), and the workers of the bundle. In the
+  editor, write text with `textContent`, and markup with ``setHtml(node, html`…`)``. A unit test looks for `innerHTML`.
+  A browser without Trusted Types runs the same checks of that module, but does not stop a string elsewhere.
+- **Exact hosts.** `connect-src` names each provider and no wildcard for `https`.
+- **The workers reach no host.** A worker takes the policy of its own file, and the rules of `/assets/core-worker-*`
+  and `/assets/render-worker-*` allow no request to a host. So the compiler, which reads each strange design, cannot
+  send anything away. The page gives it the wasm module.
+- No other site can frame the editor, open it with a handle of its window, or load its files. The browser uses `https`
+  only. No script can ask for the camera, the microphone, the place, a payment or a USB device.
 
-The policy does not stop an injected script from all uses of a key: the script
-policy is what stops the injection. Text from a design, a diagnostic or a model
-reaches the page as text nodes, not as HTML.
+`vite preview` serves the same headers (`tools/headers.mjs` reads the file), and
+`test/browser/page-policy.test.mjs` runs the editor under them. The dev server and the Python service do not send them.
+
+**What the policy cannot do.** It cannot stop code that already runs in the page from sending data to a host of the
+list: an allowed provider also accepts the account of an attacker. So the defense is that no strange code gets in: names,
+comments, messages and answers of a model reach the page as text. The policy also comes from the host of the
+editor, so it does not protect from a host that an attacker controls.
+
+**To add a host** to a copy that you run, add its origin to `connect-src` in `public/_headers`, for example
+`https://llm.example.org`, and build again. A host that does not read `_headers` must send the headers itself, and the
+stricter policy with the two worker files.
 
 ## Export
 

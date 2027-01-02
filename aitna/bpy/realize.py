@@ -5548,30 +5548,38 @@ def winds(soup, p):
     return abs(angle) > 2.0 * math.pi
 
 
-def hidden_advisories(objs):
+def hidden_advisories(objs, buried=(), clear=()):
     """I-HIDDEN — an emitted part whose every vertex lies inside another solid:
     invisible, wasted geometry (should be a boolean operand, or removed).
-    Bbox containment pre-filter, then a STRICT vertex-inside test."""
-    out = []
-    boxes = {o.name: _world_bbox(o) for o in objs}
-    cache = {}
+    `buried` holds the parts that have a row of `W-BURIED`: one fact gives one row. A part
+    inside one of `clear`, the parts of glass, is in sight."""
+    out, cache = [], {}
     for x in objs:
-        xmn, xmx = boxes[x.name]
-        for y in objs:
-            if y is x:
-                continue
-            ymn, ymx = boxes[y.name]
-            if not (ymn.x <= xmn.x and ymn.y <= xmn.y and ymn.z <= xmn.z and
-                    ymx.x >= xmx.x and ymx.y >= xmx.y and ymx.z >= xmx.z):
-                continue                               # x bbox not inside y bbox
-            if _all_inside(x, y, cache):
-                out.append({
-                    "code": "I-HIDDEN", "parts": [x.name],
-                    "msg": (f"part '{x.name}' is fully enclosed inside "
-                            f"'{y.name}' — invisible, wasted geometry. Remove it "
-                            f"or fold it in with a boolean.")})
-                break
+        y = None if x.name in buried else hidden_in(x, objs, cache)
+        if y is not None and y.name not in clear:
+            out.append({
+                "code": "I-HIDDEN", "parts": [x.name],
+                "msg": (f"part '{x.name}' is fully enclosed inside "
+                        f"'{y.name}' — invisible, wasted geometry. Remove it "
+                        f"or fold it in with a boolean.")})
     return out
+
+
+def hidden_in(x, objs, cache):
+    """The first other part that has each vertex of `x` strictly inside it, or None.
+    Bbox containment pre-filter, then a STRICT vertex-inside test."""
+    boxes = cache.setdefault("", {})
+    for o in objs:
+        if o.name not in boxes:
+            boxes[o.name] = _world_bbox(o)
+    xmn, xmx = boxes[x.name]
+    for y in objs:
+        ymn, ymx = boxes[y.name]
+        if (y is not x and ymn.x <= xmn.x and ymn.y <= xmn.y and ymn.z <= xmn.z
+                and ymx.x >= xmx.x and ymx.y >= xmx.y and ymx.z >= xmx.z
+                and _all_inside(x, y, cache)):
+            return y
+    return None
 
 
 def _all_inside(x, y, cache=None):
